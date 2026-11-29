@@ -1,6 +1,12 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver4
+- **Start screen scrolls properly** in Chrome, and the **Start game** button always stays visible at the bottom.
+- **Scales with the window:** panels, cards, buttons and text grow or shrink with the Chrome window size (tested from 900×600 to 2560×1440), and the board always gets most of the space.
+- **Comic characters** replace the colour picker: choose your own character (Captain Ada, Bjorn the Bold, Cleo the Trader, Farmer Dorian, Esme the Miner, Professor Felix). The computer players get the others. Faces react: grinning when they build, trade or steal, grumbling when robbed.
+- **Save game** (top bar, menu, or Ctrl+S): save to a `.hexsave` file on your PC or to named slots in the browser. **Load game…** on the start screen opens either. Autosave still runs after every move ("Resume last game").
+
 ## Ver3
 - **Points to win** slider on the start screen, with an estimated game length. Up to 15 points with standard pieces, or 18 with **Extended pieces** (7 settlements, 6 cities, 20 roads).
 - **New boards:** *Beginner Isle* (the official fixed starter map) and *Large Isle* (30-hex board of the 5–6 player extension, default 12 VP).

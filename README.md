@@ -29,6 +29,8 @@ npm run build    # writes releases/HexIsles.VerN.html (N = gameVersion in packag
 | Game speed | Drag the **Slow ↔ Fast** bar in the top bar (also on the start screen and in the menu) |
 | Pause the computer players | **Pause** button or `P` |
 | 3D view | **3D view** button tilts the board |
+| Save | **Save** button or `Ctrl+S`: save to a `.hexsave` file or a browser slot |
+| Load | **Load game…** on the start screen |
 | End turn | **End turn** or `E` |
 | Cancel build mode | `Esc` |
 
@@ -36,7 +38,12 @@ The panel on the right shows each player's victory points, knights played, numbe
 cards and development cards, and longest-road length. You see only the *number* of each opponent's cards, never which resources they are. Your own
 hidden VP cards are shown as `+N` on your panel only.
 
-The game autosaves after every action. Choose **Resume saved game** on the start screen to continue.
+The game autosaves after every action (**Resume last game** on the start screen). For saves you
+want to keep, use **Save** to write a `.hexsave` file to your PC or a named browser slot, and
+**Load game…** to open it again.
+
+Pick your **character** on the start screen. Your pieces take its colour, and the computer
+players get the other characters.
 
 ## Scenarios
 | Scenario | Players | VP | Notes |

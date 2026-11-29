@@ -92,6 +92,7 @@ export type Personality = 'balanced' | 'builder' | 'explorer' | 'merchant';
 export interface PlayerConfig {
   name: string;
   color: string;
+  avatar?: string; // comic character id (UI only)
   isAI: boolean;
   level?: AILevel;
   personality?: Personality;

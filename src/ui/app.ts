@@ -37,6 +37,7 @@ import { generateMap, type BalanceReport, type DesertMode, type HarborMode, type
 import { SCENARIOS, getScenario } from '../scenarios/scenarios';
 import { DEV_HELP, DEV_LABEL, devIcon, RESOURCE_COLORS, RESOURCE_LABEL, resourceIconSvg } from './art';
 import { BoardView } from './boardView';
+import { CHARACTERS, avatarSvg, getCharacter, type Mood } from './avatars';
 
 const PLAYER_COLORS = [
   { name: 'Crimson', value: '#d63c3c' },
@@ -46,7 +47,6 @@ const PLAYER_COLORS = [
   { name: 'Violet', value: '#8e5cd6' },
   { name: 'Teal', value: '#1fa39a' },
 ];
-const BOT_NAMES = ['Ada', 'Bjorn', 'Cleo', 'Dorian', 'Esme', 'Felix'];
 /** Speed is a 0..100 slider value: 0 = very slow (about 3 s per computer move), 100 = very fast. */
 type Speed = number;
 const speedDelay = (v: number) => Math.round(2800 * Math.pow(1 - v / 100, 1.6) + 140);
@@ -60,7 +60,8 @@ interface Setup {
   mode: NumberMode;
   seed: number;
   name: string;
-  color: string;
+  color: string; // legacy, unused
+  avatar: string; // your comic character
   opponents: { level: AILevel; personality: Personality }[];
   speed: Speed;
   vpTarget: number | null; // null = scenario default
@@ -89,6 +90,21 @@ function estimateRounds(scenarioId: string, players: number, vp: number, def: nu
 interface SaveGame {
   setup: Setup;
   state: GameState;
+  board?: Board; // stored so a save still loads if map generation changes in a later version
+  format?: 'hex-isles-save';
+  version?: string;
+  savedAt?: string;
+  name?: string;
+}
+
+const SLOTS_KEY = 'hex-isles-slots-v1';
+const MAX_SLOTS = 12;
+function readSlots(): SaveGame[] {
+  try {
+    return JSON.parse(safeGet(SLOTS_KEY) ?? '[]') as SaveGame[];
+  } catch {
+    return [];
+  }
 }
 
 const SAVE_KEY = 'hex-isles-save-v1';
@@ -153,6 +169,13 @@ export class App {
     this.loadSetup();
     this.showStart();
     window.addEventListener('keydown', (e) => this.onKey(e));
+    // Scale panels, cards and text with the window so small and large screens both work.
+    const fit = () => {
+      const ui = Math.max(0.62, Math.min(1.6, Math.min(window.innerWidth / 1400, window.innerHeight / 820)));
+      document.documentElement.style.setProperty('--ui', ui.toFixed(3));
+    };
+    fit();
+    window.addEventListener('resize', fit);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -166,6 +189,7 @@ export class App {
       seed: randomSeed(),
       name: 'You',
       color: PLAYER_COLORS[0].value,
+      avatar: 'ada',
       opponents: [
         { level: 'medium', personality: 'builder' },
         { level: 'medium', personality: 'explorer' },
@@ -220,9 +244,11 @@ export class App {
           </section>
           <section>
             <h2>You</h2>
-            <div class="row"><input id="pname" maxlength="14" value="${esc(s.name)}"><div class="colors">${PLAYER_COLORS.map(
-              (c) => `<button class="swatch ${c.value === s.color ? 'sel' : ''}" data-c="${c.value}" title="${c.name}" style="background:${c.value}"></button>`,
-            ).join('')}</div></div>
+            <div class="row"><input id="pname" maxlength="14" value="${esc(s.name)}" aria-label="Your name"></div>
+            <div class="muted small pick-label">Choose your character (your pieces take its colour)</div>
+            <div class="chars">${CHARACTERS.map(
+              (c) => `<button class="char ${c.id === s.avatar ? 'sel' : ''}" data-a="${c.id}" title="${esc(c.title)}">${avatarSvg(c.id, 52)}<span>${esc(c.title)}</span></button>`,
+            ).join('')}</div>
             <h2>Computer opponents</h2>
             <div class="seg" id="oppcount"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
             <div id="opps"></div>
@@ -237,7 +263,8 @@ export class App {
           </section>
         </div>
         <div class="start-actions">
-          ${save ? `<button class="ghost" id="resume">Resume saved game</button>` : ''}
+          <button class="ghost" id="load">Load game…</button>
+          ${save ? `<button class="ghost" id="resume">Resume last game</button>` : ''}
           <button class="primary" id="go">Start game</button>
         </div>
       </div>
@@ -258,7 +285,7 @@ export class App {
       });
       $('#opps', el).innerHTML = s.opponents
         .map(
-          (o, i) => `<div class="opp"><span class="dot" style="background:${this.botColor(i)}"></span><b>${BOT_NAMES[i]}</b>
+          (o, i) => `<div class="opp">${avatarSvg(this.botChar(i).id, 34)}<b>${this.botChar(i).name}</b>
           <select data-i="${i}" data-k="level">${(['easy', 'medium', 'hard'] as AILevel[]).map((l) => `<option ${o.level === l ? 'selected' : ''} value="${l}">${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}</select>
           <select data-i="${i}" data-k="personality">${(['balanced', 'builder', 'explorer', 'merchant'] as Personality[]).map((p) => `<option ${o.personality === p ? 'selected' : ''} value="${p}">${p[0].toUpperCase() + p.slice(1)}</option>`).join('')}</select></div>`,
         )
@@ -358,10 +385,10 @@ export class App {
       if (t.dataset.k === 'level') o.level = t.value as AILevel;
       else o.personality = t.value as Personality;
     });
-    el.querySelectorAll('.swatch').forEach((b) =>
+    el.querySelectorAll('.char').forEach((b) =>
       b.addEventListener('click', () => {
-        s.color = (b as HTMLElement).dataset.c!;
-        el.querySelectorAll('.swatch').forEach((x) => x.classList.toggle('sel', x === b));
+        s.avatar = (b as HTMLElement).dataset.a!;
+        el.querySelectorAll('.char').forEach((x) => x.classList.toggle('sel', x === b));
         renderOpps();
       }),
     );
@@ -374,6 +401,7 @@ export class App {
       safeSet(SETUP_KEY, JSON.stringify({ ...s, seed: undefined }));
       this.startGame(null);
     });
+    $('#load', el).addEventListener('click', () => this.openLoad());
     $('#resume', el)?.addEventListener('click', () => {
       try {
         const sg = JSON.parse(save!) as SaveGame;
@@ -386,22 +414,44 @@ export class App {
     });
   }
 
-  private botColor(i: number): string {
-    return PLAYER_COLORS.filter((c) => c.value !== this.setup.color)[i].value;
+  /** Computer players get the characters you did not pick, in order. */
+  private botChar(i: number) {
+    return CHARACTERS.filter((c) => c.id !== (this.setup.avatar ?? 'ada'))[i];
+  }
+
+  /** Character of a player in the current game (older saves fall back by colour). */
+  private charOf(pid: number) {
+    const p = this.state.players[pid];
+    return p.avatar ? getCharacter(p.avatar) : CHARACTERS.find((c) => c.color === p.color) ?? CHARACTERS[pid % CHARACTERS.length];
+  }
+
+  private avatarOf(pid: number, size: number, mood?: Mood): string {
+    const m = mood ?? this.moodOf(pid);
+    return avatarSvg(this.charOf(pid).id, size, m);
+  }
+
+  private moods = new Map<number, { mood: Mood; until: number }>();
+  private moodOf(pid: number): Mood {
+    const m = this.moods.get(pid);
+    return m && m.until > Date.now() ? m.mood : 'neutral';
+  }
+  private setMood(pid: number, mood: Mood, ms = 2600) {
+    this.moods.set(pid, { mood, until: Date.now() + ms * this.animScale() });
+    setTimeout(() => this.state && document.getElementById('players') && this.renderPlayers(), ms * this.animScale() + 50);
   }
 
   // ---------------------------------------------------------------------------------------------
   // Game screen
   // ---------------------------------------------------------------------------------------------
-  private startGame(saved: GameState | null) {
+  private startGame(saved: GameState | null, savedBoard?: Board) {
     const s = this.setup;
     const sc = getScenario(s.scenarioId);
     const gen = generateMap(sc, s.seed, s.mode, { harbors: s.harbors, desert: s.desert });
-    this.board = gen.board;
+    this.board = savedBoard ?? gen.board;
     this.report = gen.report;
     const configs: PlayerConfig[] = [
-      { name: s.name, color: s.color, isAI: false },
-      ...s.opponents.map((o, i) => ({ name: BOT_NAMES[i], color: this.botColor(i), isAI: true, level: o.level, personality: o.personality })),
+      { name: s.name, color: getCharacter(s.avatar).color, avatar: getCharacter(s.avatar).id, isAI: false },
+      ...s.opponents.map((o, i) => ({ name: this.botChar(i).name, color: this.botChar(i).color, avatar: this.botChar(i).id, isAI: true, level: o.level, personality: o.personality })),
     ];
     this.human = 0;
     this.gameGen++;
@@ -427,7 +477,7 @@ export class App {
             <button class="ghost small-btn" id="pause" title="Pause the computer players (P)">Pause</button>
           </div>
           <button class="ghost small-btn" id="view3d" title="Toggle the tilted 3D view">${this.tilt ? '3D view: on' : '3D view: off'}</button>
-          <button class="ghost small-btn" id="costs">Building costs</button><button class="ghost small-btn" id="menu">Menu</button></div>
+          <button class="ghost small-btn" id="savebtn" title="Save the game (Ctrl+S)">Save</button><button class="ghost small-btn" id="costs">Building costs</button><button class="ghost small-btn" id="menu">Menu</button></div>
       </header>
       <main class="main">
         <div class="board-wrap" id="boardwrap"><div class="board" id="board"></div><div class="toasts" id="toasts"></div>
@@ -449,6 +499,7 @@ export class App {
     this.view = new BoardView($('#board'), this.board);
     this.view.setColors(this.state.players.map((p) => p.color));
     $('#menu').addEventListener('click', () => this.openMenu());
+    $('#savebtn').addEventListener('click', () => this.openSave());
     const ts = $('#topspeed', el) as HTMLInputElement;
     ts.addEventListener('input', () => this.setSpeed(Number(ts.value)));
     $('#pause').addEventListener('click', () => this.togglePause());
@@ -667,7 +718,7 @@ export class App {
         break;
     }
     const s = $('#status');
-    s.innerHTML = `<span class="dot" style="background:${cur.color}"></span>${esc(text)}`;
+    s.innerHTML = `<span class="status-av">${this.avatarOf(cur.id, 24)}</span>${esc(text)}`;
   }
 
   private renderPlayers() {
@@ -685,7 +736,7 @@ export class App {
           st.largestArmyOwner === p.id ? `<span class="badge">Largest Army</span>` : '',
         ].join('');
         return `<div class="pcard ${active ? 'active' : ''}" style="--pc:${p.color}" data-pid="${p.id}">
-          <div class="pc-head"><span class="pc-color"></span><b>${esc(p.name)}</b><span class="muted small">${role}</span>${active && p.isAI ? '<span class="thinking">thinking</span>' : ''}</div>
+          <div class="pc-head"><span class="pc-av">${this.avatarOf(p.id, 42)}</span><b>${esc(p.name)}</b><span class="muted small">${role}</span>${active && p.isAI ? '<span class="thinking">thinking</span>' : ''}</div>
           <div class="pc-stats">
             <span title="Victory points${isMe ? ' (+ your hidden VP cards)' : ' (visible)'}">${ICON.vp}<b>${vp}</b>${hidden ? `<span class="hidden-vp">+${hidden}</span>` : ''}</span>
             <span title="Knights played">${ICON.knight}${p.knightsPlayed}</span>
@@ -842,7 +893,7 @@ export class App {
     const name = this.state.players[this.human].name;
     if (name !== 'You') return text;
     return text
-      .replace(/^You (\w+?)s\b/, (_, v: string) => `You ${v.endsWith('ie') ? v.slice(0, -2) + 'y' : v}`)
+      .replace(/\bYou (\w+?)s\b/g, (_, v: string) => `You ${v.endsWith('ie') ? v.slice(0, -2) + 'y' : v}`)
       .replace(/from You\b/g, 'from you')
       .replace(/to You\b/g, 'to you');
   }
@@ -878,6 +929,16 @@ export class App {
   // ---------------------------------------------------------------------------------------------
   private playEvents(events: GameEvent[]) {
     for (const ev of events) {
+      if (ev.type === 'build' && ev.what !== 'road') this.setMood(ev.player, 'happy');
+      if (ev.type === 'discard') this.setMood(ev.player, 'grumpy');
+      if (ev.type === 'robber') for (const v of this.board.hexes[ev.hex].vertices) {
+        const b = this.state.buildings[v];
+        if (b && b.owner !== this.state.current) this.setMood(b.owner, 'grumpy');
+      }
+      if (ev.type === 'trade' && ev.b !== 'bank') {
+        this.setMood(ev.a, 'happy');
+        this.setMood(ev.b, 'happy');
+      }
       switch (ev.type) {
         case 'roll':
           this.animateDice(ev.dice);
@@ -887,11 +948,14 @@ export class App {
           for (let i = 0; i < Math.min(ev.amount, 3); i++) setTimeout(() => this.flyResource(ev.resource, ev.hex, ev.player), (380 + i * 120) * this.animScale());
           break;
         case 'steal':
+          this.setMood(ev.thief, 'happy');
+          this.setMood(ev.victim, 'grumpy');
           this.flyCardBetween(ev.victim, ev.thief, ev.thief === this.human || ev.victim === this.human ? ev.resource : null);
           if (ev.victim === this.human && ev.resource) this.toast(`${this.state.players[ev.thief].name} stole 1 ${RESOURCE_LABEL[ev.resource].toLowerCase()} from you.`, 'warn');
           if (ev.thief === this.human && ev.resource) this.toast(`You stole 1 ${RESOURCE_LABEL[ev.resource].toLowerCase()}.`);
           break;
         case 'award':
+          if (ev.player !== null) this.setMood(ev.player, 'happy', 3500);
           if (ev.player !== null) this.toast(`${this.state.players[ev.player].name} takes the ${ev.what === 'longestRoad' ? 'Longest Road' : 'Largest Army'}!`, 'gold');
           break;
         case 'devPlayed':
@@ -981,7 +1045,11 @@ export class App {
   // Dialogs
   // ---------------------------------------------------------------------------------------------
   private openModal(html: string, dismissable = false): HTMLElement {
-    const layer = $('#modal');
+    let layer = document.getElementById('modal');
+    if (!layer) {
+      layer = h(`<div class="modal-layer" id="modal"></div>`);
+      this.root.appendChild(layer);
+    }
     layer.innerHTML = '';
     const m = h(`<div class="modal-backdrop"><div class="modal">${html}</div></div>`);
     layer.appendChild(m);
@@ -991,7 +1059,8 @@ export class App {
   }
 
   private closeModal() {
-    $('#modal').innerHTML = '';
+    const layer = document.getElementById('modal');
+    if (layer) layer.innerHTML = '';
     this.modalOpen = false;
   }
 
@@ -1050,7 +1119,7 @@ export class App {
     const st = this.state;
     const m = this.openModal(`<h3>Steal a card</h3><p class="muted">Pick whose hand to draw a random card from.</p>
       <div class="choices">${st.stealCandidates
-        .map((p) => `<button class="choice" data-p="${p}" style="--pc:${st.players[p].color}"><span class="dot" style="background:${st.players[p].color}"></span>${esc(st.players[p].name)} <span class="muted">${handSize(st.players[p])} cards</span></button>`)
+        .map((p) => `<button class="choice" data-p="${p}" style="--pc:${st.players[p].color}">${this.avatarOf(p, 34)}${esc(st.players[p].name)} <span class="muted">${handSize(st.players[p])} cards</span></button>`)
         .join('')}</div>`);
     m.querySelectorAll<HTMLElement>('.choice').forEach((b) =>
       b.addEventListener('click', () => {
@@ -1169,7 +1238,7 @@ export class App {
           else quote = botCounterOffer(this.board, this.state, p.id, this.human, w, {}, this.mems[p.id]);
         }
         const humanCanPay = quote && RESOURCES.every((r) => (quote!.get[r] ?? 0) <= me.resources[r]);
-        const row = h(`<div class="resp"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>
+        const row = h(`<div class="resp">${this.avatarOf(p.id, 30)}<b>${esc(p.name)}</b>
           ${
             !has
               ? `<span class="no">doesn't have that to trade</span>`
@@ -1200,7 +1269,7 @@ export class App {
         // a bot that declines may propose an alternative (bot perspective: give/get)
         const counter = ok ? null : botCounterOffer(this.board, this.state, p.id, this.human, has ? w : clampTo(w, p.resources), g, this.mems[p.id]);
         const humanCanPay = counter && RESOURCES.every((r) => (counter.get[r] ?? 0) <= me.resources[r]);
-        const row = h(`<div class="resp"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>
+        const row = h(`<div class="resp">${this.avatarOf(p.id, 30)}<b>${esc(p.name)}</b>
           ${
             ok
               ? `<span class="yes">accepts</span><button class="small-btn primary" data-act="take">Trade with ${esc(p.name)}</button>`
@@ -1254,7 +1323,7 @@ export class App {
       };
       // show an offer (bot perspective) with Accept / Decline / Counter
       const showOffer = (bGive: Partial<ResourceCounts>, bGet: Partial<ResourceCounts>, note: string) => {
-        const m = this.openModal(`<h3><span class="dot" style="background:${p.color}"></span>${esc(p.name)} ${note}</h3>
+        const m = this.openModal(`<h3 class="av-title">${this.avatarOf(from, 56, note.startsWith('rejects') ? 'grumpy' : 'happy')}<span>${esc(p.name)} ${note}</span></h3>
           <div class="offer"><div><div class="label">You receive</div>${list(bGive)}</div><div class="arrow">⇄</div><div><div class="label">You give</div>${list(bGet)}</div></div>
           ${canPay(bGet) ? '' : `<p class="muted small">You don't have the cards for this trade, but you can send a counter-offer.</p>`}
           <div class="modal-actions"><button class="ghost" id="no">Decline</button><button id="ctr">Counter-offer…</button><button class="primary" id="yes" ${canPay(bGet) ? '' : 'disabled'}>Accept</button></div>`);
@@ -1321,16 +1390,150 @@ export class App {
     $('#ok', m).addEventListener('click', () => this.closeModal());
   }
 
+  private snapshot(name: string): SaveGame {
+    return {
+      format: 'hex-isles-save',
+      version: __GAME_VERSION__,
+      savedAt: new Date().toISOString(),
+      name,
+      setup: this.setup,
+      board: this.board,
+      state: { ...this.state, events: [] },
+    };
+  }
+
+  private defaultSaveName(): string {
+    const st = this.state;
+    return `${this.board.scenarioName} – turn ${st.turn} – ${new Date().toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}`;
+  }
+
+  /** Save dialog: to a file on the PC, or to a named slot in this browser. */
+  private openSave() {
+    if (this.state.phase === 'gameOver') {
+      this.toast('The game is over, so there is nothing to save.');
+      return;
+    }
+    const slots = readSlots();
+    const m = this.openModal(`<h3>Save game</h3>
+      <label class="label" for="sname">Name</label>
+      <input id="sname" class="wide-input" maxlength="80" value="${esc(this.defaultSaveName())}">
+      <div class="save-opts">
+        <div class="save-opt"><b>Save to a file on your PC</b><span class="muted small">Downloads a .hexsave file. Keep it in your game folder; it survives clearing the browser and can be opened on another PC.</span><button class="primary" id="tofile">Save file</button></div>
+        <div class="save-opt"><b>Save in this browser</b><span class="muted small">Quick slot (up to ${MAX_SLOTS}). Stays in Chrome on this PC.</span><button id="toslot">Save to slot</button></div>
+      </div>
+      ${slots.length ? `<div class="label">Saved slots</div><div class="slots">${slots.map((sl, i) => `<div class="slot"><span>${esc(sl.name ?? 'Save')}</span><button class="small-btn" data-over="${i}">Overwrite</button></div>`).join('')}</div>` : ''}
+      <p class="muted small">The game also autosaves after every move; "Resume last game" on the start screen picks that up.</p>
+      <div class="modal-actions"><button class="ghost" id="close">Close</button></div>`, true);
+    const nameIn = $('#sname', m) as HTMLInputElement;
+    const name = () => nameIn.value.trim() || this.defaultSaveName();
+    $('#close', m).addEventListener('click', () => this.closeModal());
+    $('#tofile', m).addEventListener('click', () => {
+      const data = JSON.stringify(this.snapshot(name()));
+      const blob = new Blob([data], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      const d = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+      a.download = `HexIsles_${this.board.scenarioName.replace(/\W+/g, '-')}_turn${this.state.turn}_${stamp}.hexsave`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        URL.revokeObjectURL(a.href);
+        a.remove();
+      }, 1000);
+      this.closeModal();
+      this.toast('Game saved to a file (check your Downloads folder).', 'gold');
+    });
+    const toSlot = (index: number | null) => {
+      const list = readSlots();
+      const snap = this.snapshot(name());
+      if (index === null) list.unshift(snap);
+      else list[index] = snap;
+      while (list.length > MAX_SLOTS) list.pop();
+      safeSet(SLOTS_KEY, JSON.stringify(list));
+      if (safeGet(SLOTS_KEY) === null) {
+        this.toast('This browser blocked saving. Use "Save file" instead.', 'warn');
+        return;
+      }
+      this.closeModal();
+      this.toast('Game saved in this browser.', 'gold');
+    };
+    $('#toslot', m).addEventListener('click', () => toSlot(null));
+    m.querySelectorAll<HTMLElement>('[data-over]').forEach((b) => b.addEventListener('click', () => toSlot(Number(b.dataset.over))));
+  }
+
+  private loadSave(sg: SaveGame) {
+    if (!sg || !sg.state || !sg.setup || !Array.isArray(sg.state.players)) throw new Error('Not a Hex Isles save');
+    this.setup = { ...this.setup, ...sg.setup };
+    this.closeModal();
+    this.startGame(sg.state, sg.board);
+    this.toast(`Loaded: ${sg.name ?? 'saved game'}`, 'gold');
+  }
+
+  /** Load dialog on the start screen: open a save file or pick a browser slot. */
+  private openLoad() {
+    const slots = readSlots();
+    const m = this.openModal(`<h3>Load game</h3>
+      <div class="save-opts">
+        <div class="save-opt"><b>Open a save file</b><span class="muted small">A .hexsave file you saved earlier.</span>
+          <label class="primary file-btn">Choose file…<input type="file" id="file" accept=".hexsave,.json,application/json" hidden></label></div>
+      </div>
+      <div class="label">Saved in this browser</div>
+      <div class="slots">${
+        slots.length
+          ? slots
+              .map((sl, i) => `<div class="slot"><span>${esc(sl.name ?? 'Save')}<br><span class="muted tiny">${sl.version ?? ''}</span></span><span class="slot-btns"><button class="small-btn primary" data-load="${i}">Load</button><button class="small-btn" data-del="${i}">Delete</button></span></div>`)
+              .join('')
+          : '<div class="muted small">No saves yet. Use the Save button during a game.</div>'
+      }</div>
+      <div class="load-err no" id="lerr"></div>
+      <div class="modal-actions"><button class="ghost" id="close">Close</button></div>`, true);
+    $('#close', m).addEventListener('click', () => this.closeModal());
+    ($('#file', m) as HTMLInputElement).addEventListener('change', async (e) => {
+      const f = (e.target as HTMLInputElement).files?.[0];
+      if (!f) return;
+      try {
+        this.loadSave(JSON.parse(await f.text()) as SaveGame);
+      } catch {
+        $('#lerr', m).textContent = "That file isn't a Hex Isles save.";
+      }
+    });
+    m.querySelectorAll<HTMLElement>('[data-load]').forEach((b) =>
+      b.addEventListener('click', () => {
+        try {
+          this.loadSave(slots[Number(b.dataset.load)]);
+        } catch {
+          $('#lerr', m).textContent = 'That save could not be loaded.';
+        }
+      }),
+    );
+    m.querySelectorAll<HTMLElement>('[data-del]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const list = readSlots();
+        list.splice(Number(b.dataset.del), 1);
+        safeSet(SLOTS_KEY, JSON.stringify(list));
+        this.closeModal();
+        this.openLoad();
+      }),
+    );
+  }
+
   private openMenu() {
     const m = this.openModal(`<h3>Menu</h3>
       <div class="menu-list">
         <div class="row">Speed: ${speedSlider('menuspeed', this.setup.speed)}</div>
+        <button id="msave">Save game…</button>
         <button id="new">Quit to start screen (game is saved)</button>
         <button id="restart">Restart this map</button>
       </div>
       <div class="modal-actions"><button class="primary" id="ok">Back to game</button></div>`, true);
     const ms = $('#menuspeed', m) as HTMLInputElement;
     ms.addEventListener('input', () => this.setSpeed(Number(ms.value)));
+    $('#msave', m).addEventListener('click', () => {
+      this.closeModal();
+      this.openSave();
+    });
     $('#new', m).addEventListener('click', () => {
       this.closeModal();
       this.showStart();
@@ -1349,7 +1552,7 @@ export class App {
     const rows = [...st.players]
       .sort((a, b) => totalVP(st, b.id) - totalVP(st, a.id))
       .map(
-        (p) => `<div class="final"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b><span>${totalVP(st, p.id)} VP</span><span class="muted small">${
+        (p) => `<div class="final">${this.avatarOf(p.id, 40, p.id === st.winner ? 'happy' : 'grumpy')}<b>${esc(p.name)}</b><span>${totalVP(st, p.id)} VP</span><span class="muted small">${
           hiddenVP(st, p.id) ? `${hiddenVP(st, p.id)} hidden VP card(s)` : ''
         }</span></div>`,
       )
@@ -1366,6 +1569,11 @@ export class App {
   }
 
   private onKey(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (document.querySelector('.game') && !this.modalOpen) this.openSave();
+      return;
+    }
     if (!this.state || this.modalOpen || (e.target as HTMLElement).tagName === 'INPUT') return;
     const st = this.state;
     const k = e.key.toLowerCase();
