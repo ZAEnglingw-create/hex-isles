@@ -404,3 +404,39 @@ describe('career record', () => {
     expect(c.history[0].key).toBe('game-1');
   });
 });
+
+import { NEW_SHORES_4 } from '../src/scenarios/seafarersMaps';
+import { AXIAL_DIRS, axialKey } from '../src/engine/board';
+
+describe('Seafarers map transcription', () => {
+  it('Heading for New Shores (4 players) matches the rulebook component table', () => {
+    const m = NEW_SHORES_4;
+    const count = (t: string) => m.land.filter((h) => h.terrain === t).length;
+    // rulebook: gold 2, hills 5, forest 5, pasture 5, fields 5, mountains 5, desert 1 (+14 sea = 42)
+    expect([count('gold'), count('hills'), count('forest'), count('pasture'), count('fields'), count('mountains'), count('desert')]).toEqual([2, 5, 5, 5, 5, 5, 1]);
+    const nums = m.land.map((h) => h.number).filter((n): n is number => n !== null);
+    const per = (n: number) => nums.filter((x) => x === n).length;
+    expect([2, 3, 4, 5, 6, 8, 9, 10, 11, 12].map(per)).toEqual([2, 3, 3, 3, 3, 3, 3, 3, 3, 1]);
+    expect(m.harbors.filter((h) => h.type === 'any')).toHaveLength(4);
+    expect(m.harbors).toHaveLength(9);
+    // islands as labelled are exactly the connected land groups
+    const key = new Map(m.land.map((h) => [axialKey(...h.at), h.island]));
+    for (const h of m.land) {
+      for (const [dq, dr] of AXIAL_DIRS) {
+        const n = key.get(axialKey(h.at[0] + dq, h.at[1] + dr));
+        if (n !== undefined) expect(n).toBe(h.island);
+      }
+    }
+    expect(new Set(m.land.map((h) => h.island)).size).toBe(4);
+    expect(m.land.filter((h) => h.island === 'main')).toHaveLength(19);
+    // every harbor faces its land hex from a sea hex
+    const frame = new Set(m.frame.map((c) => axialKey(...c)));
+    for (const hb of m.harbors) {
+      expect(key.has(axialKey(...hb.sea))).toBe(false);
+      expect(frame.has(axialKey(...hb.sea))).toBe(true);
+      expect(key.has(axialKey(...hb.land))).toBe(true);
+      const adj = AXIAL_DIRS.some(([dq, dr]) => hb.sea[0] + dq === hb.land[0] && hb.sea[1] + dr === hb.land[1]);
+      expect(adj).toBe(true);
+    }
+  });
+});
