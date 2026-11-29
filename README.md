@@ -1,0 +1,76 @@
+# Hex Isles
+
+A single-player island trading and building game for the PC, played against 1–3 computer
+opponents. It uses the base-game mechanics of the well-known hex-island trading game, with
+original artwork and an original name. Seafarers-style scenarios (ships, gold fields,
+pirate) are the next milestone.
+
+## Playing
+
+**Easiest:** double-click `HexIsles.html`. It is a single self-contained file that runs
+offline in any modern browser (Chrome, Edge, Firefox).
+
+**From source** (needs Node.js 18+):
+
+```bash
+npm install
+npm run dev      # play at http://localhost:5173 with hot reload
+npm run build    # rebuilds HexIsles.html
+```
+
+### Controls
+| Action | How |
+|---|---|
+| Place / build | Click a build button, then click a glowing spot on the board |
+| Roll dice | **Roll dice** button or `R` |
+| Trade | **Trade** button or `T`: choose give/get cards, then *Ask players* or *Trade with bank* |
+| End turn | **End turn** or `E` |
+| Cancel build mode | `Esc` |
+
+The panel on the right shows each player's victory points, knights played, number of resource
+cards and development cards, and longest-road length. You see only the *number* of each opponent's cards, never which resources they are. Your own
+hidden VP cards are shown as `+N` on your panel only.
+
+The game autosaves after every action. Choose **Resume saved game** on the start screen to continue.
+
+## Scenarios
+| Scenario | Players | VP | Notes |
+|---|---|---|---|
+| Classic Isle | 2–4 | 10 | Official 19-hex layout and component counts; official spiral number order |
+| Balanced Isle | 2–4 | 10 | Same tiles, arranged by an optimiser for fairness |
+| Grand Isle | 3–4 | 11 | Original 24-hex design for 4 players |
+| Duel Isle | 2 | 10 | Original 16-hex design for one-on-one games |
+
+Every map can use *Official spiral*, *Random* (no adjacent 6/8) or *Balanced (calculated)*
+number placement. The start screen shows a fairness report for the generated map.
+
+## Computer players
+* **Easy:** heuristic play with lots of randomness. Generous trader, doesn't target the leader.
+* **Medium:** goal-planning heuristics (what to build next and how many turns until it can afford it),
+  card counting from public events, smart robber placement, and refusal to trade with a player close to winning.
+* **Hard:** no randomness, blocks spots opponents are racing for, targets the leader (including
+  likely hidden VP cards) with the robber, and is a tougher trader.
+
+Four personalities change what each bot values: Balanced, Builder (cities, ore/grain),
+Explorer (roads, settlements, brick/lumber) and Merchant (harbors and trading).
+
+The bots only use information a human in their seat would have. Opponent hands are estimated
+from public events (card counting); they never look at your hand.
+
+## Project layout
+```
+src/engine/     rules engine (pure, deterministic, seeded RNG), board geometry, types
+src/scenarios/  scenario catalogue + map generator / fairness optimiser
+src/ai/         heuristic bot, headless runner, experimental Monte Carlo search (simulator only)
+src/ui/         SVG board renderer, original artwork, app (panels, dialogs, animations)
+sim/            bot-vs-bot simulator for AI strength and scenario balance
+tests/          rule tests (vitest)
+```
+
+## Development commands
+```bash
+npm test                                            # rule tests
+npm run typecheck
+npx tsx sim/simulate.ts classic 300 hard,medium,easy # strength ladder
+npx tsx sim/simulate.ts duel 300 medium,medium       # scenario balance (wins by seat)
+```

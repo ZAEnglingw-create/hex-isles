@@ -1,0 +1,771 @@
+// Heuristic computer player. Works only from information a human in the same seat could see:
+// its own hand, the public board, and public card-count estimates (state.estimates) for opponents.
+import {
+  canAfford,
+  handSize,
+  legalCities,
+  legalRoads,
+  legalRobberHexes,
+  legalSettlements,
+  legalSetupRoads,
+  legalSetupSettlements,
+  playableDevCards,
+  publicVP,
+  totalVP,
+  tradeRatios,
+} from '../engine/rules';
+import { Rng } from '../engine/rng';
+import {
+  COSTS,
+  PIPS,
+  RESOURCES,
+  TERRAIN_RESOURCE,
+  emptyCounts,
+  totalCards,
+  type Action,
+  type AILevel,
+  type Board,
+  type GameState,
+  type Personality,
+  type Resource,
+  type ResourceCounts,
+} from '../engine/types';
+
+export type BotMove =
+  | { kind: 'action'; action: Action }
+  | { kind: 'offer'; give: Partial<ResourceCounts>; get: Partial<ResourceCounts>; to: number[] };
+
+export interface BotMemory {
+  turn: number;
+  offers: number;
+  rejected: string[];
+  rng: Rng;
+}
+
+export function newMemory(seed: number): BotMemory {
+  return { turn: -1, offers: 0, rejected: [], rng: new Rng(seed) };
+}
+
+interface Profile {
+  noise: number; // random jitter on scores
+  cardCounting: boolean;
+  leaderAware: number; // how much it targets / refuses the leader
+  tradeMargin: number; // value it needs to gain to accept a trade
+  maxOffers: number;
+  blocking: boolean; // values spots opponents want
+}
+
+const PROFILES: Record<AILevel, Profile> = {
+  easy: { noise: 0.45, cardCounting: false, leaderAware: 0, tradeMargin: -0.25, maxOffers: 1, blocking: false },
+  medium: { noise: 0.08, cardCounting: true, leaderAware: 0.6, tradeMargin: 0.05, maxOffers: 2, blocking: false },
+  hard: { noise: 0, cardCounting: true, leaderAware: 1, tradeMargin: 0.15, maxOffers: 3, blocking: true },
+};
+
+
+interface Style {
+  res: ResourceCounts; // resource preference
+  city: number;
+  settlement: number;
+  dev: number;
+  road: number;
+  harbor: number;
+}
+
+const STYLES: Record<Personality, Style> = {
+  balanced: { res: { brick: 1, lumber: 1, wool: 0.9, grain: 1.05, ore: 1 }, city: 1, settlement: 1, dev: 1, road: 1, harbor: 1 },
+  builder: { res: { brick: 0.85, lumber: 0.85, wool: 0.95, grain: 1.2, ore: 1.25 }, city: 1.3, settlement: 0.9, dev: 1.3, road: 0.8, harbor: 1 },
+  explorer: { res: { brick: 1.25, lumber: 1.25, wool: 0.95, grain: 1, ore: 0.8 }, city: 0.85, settlement: 1.25, dev: 0.8, road: 1.4, harbor: 1 },
+  merchant: { res: { brick: 1, lumber: 1, wool: 1, grain: 1, ore: 1 }, city: 1, settlement: 1, dev: 1, road: 1, harbor: 2.2 },
+};
+
+interface Ctx {
+  board: Board;
+  state: GameState;
+  pid: number;
+  prof: Profile;
+  style: Style;
+  rng: Rng;
+  income: ResourceCounts; // expected cards per roll
+  boardPips: ResourceCounts; // total pips on the board per resource (scarcity)
+  progress: number; // 0..1 how close the game is to ending
+  oppPaths?: Map<number, PathInfo>;
+}
+
+function makeCtx(board: Board, state: GameState, pid: number, rng: Rng): Ctx {
+  const p = state.players[pid];
+  const prof = PROFILES[p.level ?? 'medium'];
+  const style = STYLES[p.personality ?? 'balanced'];
+  const boardPips = emptyCounts();
+  for (const h of board.hexes) {
+    const r = TERRAIN_RESOURCE[h.terrain];
+    if (r && h.number) boardPips[r] += PIPS[h.number];
+  }
+  const maxVP = Math.max(...state.players.map((pl) => publicVP(state, pl.id)));
+  return { board, state, pid, prof, style, rng, income: incomeOf(board, state, pid), boardPips, progress: Math.min(1, maxVP / state.vpToWin) };
+}
+
+export function incomeOf(board: Board, state: GameState, pid: number): ResourceCounts {
+  const inc = emptyCounts();
+  for (const [v, b] of Object.entries(state.buildings)) {
+    if (b.owner !== pid) continue;
+    for (const h of board.vertices[Number(v)].hexes) {
+      const hex = board.hexes[h];
+      const r = TERRAIN_RESOURCE[hex.terrain];
+      if (!r || !hex.number || h === state.robberHex) continue;
+      inc[r] += (PIPS[hex.number] / 36) * (b.type === 'city' ? 2 : 1);
+    }
+  }
+  return inc;
+}
+
+const jitter = (c: Ctx) => (c.prof.noise ? 1 + (c.rng.next() * 2 - 1) * c.prof.noise : 1);
+
+/** How much this bot wants one more card of each resource right now. */
+function resourceValues(c: Ctx, need?: Partial<ResourceCounts>): ResourceCounts {
+  const me = c.state.players[c.pid];
+  const out = emptyCounts();
+  const avgBoard = RESOURCES.reduce((s, r) => s + c.boardPips[r], 0) / 5;
+  for (const r of RESOURCES) {
+    const scarcity = 0.75 + 0.25 * (avgBoard / Math.max(4, c.boardPips[r]));
+    const own = 0.55 / (0.35 + c.income[r] * 9); // rarer for me => more valuable
+    let v = (0.6 + own) * scarcity * c.style.res[r];
+    const n = need?.[r] ?? 0;
+    if (n > me.resources[r]) v += 0.9; // directly completes the current goal
+    else if (me.resources[r] > (n || 0) + 2) v *= 0.7; // already plenty
+    out[r] = v;
+  }
+  return out;
+}
+
+/** Value of a building spot in "victory-point equivalents". */
+function spotValue(c: Ctx, v: number, pid = c.pid, forSetup = false): number {
+  const { board } = c;
+  const vert = board.vertices[v];
+  const inc = pid === c.pid ? c.income : incomeOf(board, c.state, pid);
+  let pipsVal = 0;
+  const seen = new Set<Resource>();
+  for (const h of vert.hexes) {
+    const hex = board.hexes[h];
+    const r = TERRAIN_RESOURCE[hex.terrain];
+    if (!r || !hex.number) continue;
+    const robbed = h === c.state.robberHex && !forSetup ? 0.4 : 1;
+    const need = 1 + 0.6 / (0.3 + inc[r] * 10); // new resource types are worth more
+    const scarcity = 0.85 + (0.3 * 12) / Math.max(6, c.boardPips[r]);
+    pipsVal += PIPS[hex.number] * c.style.res[r] * need * scarcity * robbed;
+    seen.add(r);
+  }
+  let harbor = 0;
+  if (vert.harbor) {
+    if (vert.harbor === 'any') harbor = 0.35;
+    else {
+      const r = vert.harbor;
+      let pipsOfR = inc[r] * 36;
+      for (const h of vert.hexes) if (TERRAIN_RESOURCE[board.hexes[h].terrain] === r && board.hexes[h].number) pipsOfR += PIPS[board.hexes[h].number!];
+      harbor = Math.min(0.9, pipsOfR * 0.06);
+    }
+    harbor *= c.style.harbor;
+  }
+  const lateFactor = 1 - 0.55 * c.progress;
+  return (pipsVal * 0.085 + seen.size * 0.08) * lateFactor + harbor * lateFactor;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Road path search (0-1 BFS): distance in new roads from my network to every vertex.
+// ------------------------------------------------------------------------------------------------
+interface PathInfo {
+  dist: Map<number, number>;
+  firstEdge: Map<number, number>;
+}
+
+function roadPaths(board: Board, state: GameState, pid: number, maxDist = 4): PathInfo {
+  const dist = new Map<number, number>();
+  const firstEdge = new Map<number, number>();
+  const deque: number[] = [];
+  const oppAt = (v: number) => {
+    const b = state.buildings[v];
+    return !!b && b.owner !== pid;
+  };
+  for (const v of board.vertices) {
+    const b = state.buildings[v.id];
+    const mine = (b && b.owner === pid) || (!oppAt(v.id) && v.edges.some((e) => state.roads[e] === pid));
+    if (mine) {
+      dist.set(v.id, 0);
+      deque.push(v.id);
+    }
+  }
+  while (deque.length) {
+    const u = deque.shift()!;
+    const du = dist.get(u)!;
+    if (du >= maxDist) continue;
+    if (oppAt(u) && du > 0) continue;
+    for (const e of board.vertices[u].edges) {
+      const edge = board.edges[e];
+      if (!edge.land) continue;
+      const owner = state.roads[e];
+      if (owner !== undefined && owner !== pid) continue;
+      const w = owner === pid ? 0 : 1;
+      const v = edge.v[0] === u ? edge.v[1] : edge.v[0];
+      const nd = du + w;
+      if (nd < (dist.get(v) ?? Infinity)) {
+        dist.set(v, nd);
+        const fe = w === 1 && du === 0 ? e : firstEdge.get(u);
+        if (fe !== undefined) firstEdge.set(v, fe);
+        if (w === 0) deque.unshift(v);
+        else deque.push(v);
+      }
+    }
+  }
+  return { dist, firstEdge };
+}
+
+function distanceOk(board: Board, state: GameState, v: number): boolean {
+  if (state.buildings[v]) return false;
+  return board.vertices[v].land && board.vertices[v].neighbors.every((n) => !state.buildings[n]);
+}
+
+// ------------------------------------------------------------------------------------------------
+// Goals
+// ------------------------------------------------------------------------------------------------
+interface Goal {
+  kind: 'city' | 'settlement' | 'road' | 'dev';
+  target?: number; // vertex for city/settlement; edge for road
+  cost: Partial<ResourceCounts>;
+  value: number;
+  utility: number;
+  label: string;
+}
+
+function addCost(a: Partial<ResourceCounts>, b: Partial<ResourceCounts>, times = 1): Partial<ResourceCounts> {
+  const out: Partial<ResourceCounts> = { ...a };
+  for (const r of RESOURCES) if (b[r]) out[r] = (out[r] ?? 0) + b[r]! * times;
+  return out;
+}
+
+/** Estimated turns until the bot can pay `cost`, allowing bank trades of surplus. */
+function turnsToAfford(c: Ctx, cost: Partial<ResourceCounts>): number {
+  const me = c.state.players[c.pid];
+  const ratios = tradeRatios(c.board, c.state, c.pid);
+  let deficit = 0;
+  let tradeable = 0;
+  for (const r of RESOURCES) {
+    const d = (cost[r] ?? 0) - me.resources[r];
+    if (d > 0) deficit += d;
+    else tradeable += Math.floor(-d / ratios[r]);
+  }
+  if (deficit <= tradeable) return 0;
+  deficit -= tradeable;
+  const rolls = c.state.players.length; // rolls per round
+  let worst = 0;
+  for (const r of RESOURCES) {
+    const d = (cost[r] ?? 0) - me.resources[r];
+    if (d > 0) worst = Math.max(worst, d / Math.max(0.04, c.income[r] * rolls));
+  }
+  const totalIncome = RESOURCES.reduce((s, r) => s + c.income[r], 0) * rolls;
+  const viaTrade = (deficit * 3.5) / Math.max(0.2, totalIncome);
+  return Math.min(worst, viaTrade, 12);
+}
+
+function opponentsWant(c: Ctx, v: number): number {
+  if (!c.prof.blocking) return 0;
+  let best = 0;
+  for (const p of c.state.players) {
+    if (p.id === c.pid) continue;
+    c.oppPaths ??= new Map();
+    let paths = c.oppPaths.get(p.id);
+    if (!paths) {
+      paths = roadPaths(c.board, c.state, p.id, 2);
+      c.oppPaths.set(p.id, paths);
+    }
+    const d = paths.dist.get(v);
+    if (d !== undefined && d <= 2) best = Math.max(best, spotValue(c, v, p.id) * (d <= 1 ? 0.35 : 0.15));
+  }
+  return best;
+}
+
+function buildGoals(c: Ctx): Goal[] {
+  const { board, state, pid, style } = c;
+  const me = state.players[pid];
+  const goals: Goal[] = [];
+  const vpLeft = state.vpToWin - totalVP(state, pid);
+  const urgency = 1 + Math.max(0, 4 - vpLeft) * 0.15;
+
+  for (const v of legalCities(state, pid)) {
+    const value = (1 * urgency + spotValue(c, v) * 0.9) * style.city;
+    goals.push({ kind: 'city', target: v, cost: COSTS.city, value, utility: 0, label: `city at ${v}` });
+  }
+  if (me.settlementsLeft > 0) {
+    const paths = roadPaths(board, state, pid, 4);
+    for (const [v, d] of paths.dist) {
+      if (!distanceOk(board, state, v)) continue;
+      if (d > Math.min(3, me.roadsLeft)) continue;
+      const contested = d >= 2 ? 0.8 : 1;
+      const value = (1 * urgency + spotValue(c, v) + opponentsWant(c, v)) * style.settlement * contested - d * 0.12;
+      const cost = addCost(COSTS.settlement, COSTS.road, d);
+      goals.push({ kind: 'settlement', target: v, cost, value, utility: 0, label: `settlement at ${v} (+${d} roads)` });
+    }
+  }
+  if (state.devDeck.length > 0) {
+    let value = 0.75 * style.dev;
+    const la = state.largestArmyOwner;
+    const myK = me.knightsPlayed + me.devCards.filter((x) => x.type === 'knight').length;
+    const needK = la === null ? 3 : la === pid ? 99 : state.players[la].knightsPlayed + 1;
+    if (needK - myK <= 2) value += 0.45;
+    goals.push({ kind: 'dev', cost: COSTS.dev, value, utility: 0, label: 'development card' });
+  }
+  // Longest road race
+  if (me.roadsLeft > 0 && state.longestRoadOwner !== pid) {
+    const holderLen = state.longestRoadOwner !== null ? state.players[state.longestRoadOwner].longestRoad : 4;
+    const gap = holderLen + 1 - me.longestRoad;
+    if (gap <= 2 && me.longestRoad >= 3) {
+      const edge = bestRoadExtension(c);
+      if (edge !== null) {
+        goals.push({ kind: 'road', target: edge, cost: addCost({}, COSTS.road, gap), value: (2 * urgency * style.road) / gap, utility: 0, label: 'longest road' });
+      }
+    }
+  }
+  for (const g of goals) {
+    const t = turnsToAfford(c, g.cost);
+    g.utility = (g.value / (1 + t * 0.8)) * jitter(c);
+  }
+  goals.sort((a, b) => b.utility - a.utility);
+  return goals;
+}
+
+function bestRoadExtension(c: Ctx): number | null {
+  const { board, state, pid } = c;
+  let best: number | null = null;
+  let bestLen = -1;
+  for (const e of legalRoads(board, state, pid)) {
+    const trial: GameState = { ...state, roads: { ...state.roads, [e]: pid } };
+    const len = longestQuick(board, trial, pid);
+    if (len > bestLen) {
+      bestLen = len;
+      best = e;
+    }
+  }
+  return best;
+}
+
+function longestQuick(board: Board, state: GameState, pid: number): number {
+  // local import avoided to keep bot standalone: simple DFS (same as engine)
+  const visited = new Set<number>();
+  const dfs = (v: number): number => {
+    let best = 0;
+    for (const e of board.vertices[v].edges) {
+      if (state.roads[e] !== pid || visited.has(e)) continue;
+      const [a, b] = board.edges[e].v;
+      const o = a === v ? b : a;
+      visited.add(e);
+      const bl = state.buildings[o];
+      const len = 1 + (bl && bl.owner !== pid ? 0 : dfs(o));
+      visited.delete(e);
+      best = Math.max(best, len);
+    }
+    return best;
+  };
+  let best = 0;
+  for (const e of board.edges) if (state.roads[e.id] === pid) for (const v of e.v) best = Math.max(best, dfs(v));
+  return best;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Decisions
+// ------------------------------------------------------------------------------------------------
+
+function setupSettlement(c: Ctx): number {
+  return rankSetupSettlements(c)[0];
+}
+
+function rankSetupSettlements(c: Ctx): number[] {
+  const { board, state, pid } = c;
+  const ranked: [number, number][] = [];
+  const first = Object.values(state.buildings).filter((b) => b.owner === pid).length === 0;
+  const myFirst = Object.entries(state.buildings).find(([, b]) => b.owner === pid);
+  const haveRes = new Set<Resource>();
+  if (myFirst) for (const h of board.vertices[Number(myFirst[0])].hexes) {
+    const r = TERRAIN_RESOURCE[board.hexes[h].terrain];
+    if (r) haveRes.add(r);
+  }
+  for (const v of legalSetupSettlements(board, state)) {
+    let score = spotValue(c, v, pid, true);
+    let brickLumber = 0;
+    for (const h of board.vertices[v].hexes) {
+      const r = TERRAIN_RESOURCE[board.hexes[h].terrain];
+      if (!r) continue;
+      if (!first && !haveRes.has(r)) score += 0.12; // complement the first settlement
+      if (r === 'brick' || r === 'lumber') brickLumber += 1;
+    }
+    if (!first) score += brickLumber * 0.04; // starting cards
+    // room to expand: free spots two steps away
+    let room = 0;
+    for (const n of board.vertices[v].neighbors) for (const m of board.vertices[n].neighbors) if (m !== v && distanceOk(board, state, m)) room++;
+    score += Math.min(room, 4) * 0.03;
+    score *= jitter(c);
+    ranked.push([v, score]);
+  }
+  return ranked.sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+}
+
+function setupRoad(c: Ctx): number {
+  const { board, state } = c;
+  const options = legalSetupRoads(board, state);
+  let best = options[0];
+  let bestScore = -Infinity;
+  for (const e of options) {
+    const [a, b] = board.edges[e].v;
+    const far = state.buildings[a] ? b : a;
+    let score = 0;
+    for (const n of board.vertices[far].neighbors) {
+      if (distanceOk(board, state, n)) score = Math.max(score, spotValue(c, n, c.pid, true));
+    }
+    if (distanceOk(board, state, far)) score = Math.max(score, spotValue(c, far, c.pid, true) * 0.6);
+    score *= jitter(c);
+    if (score > bestScore) {
+      bestScore = score;
+      best = e;
+    }
+  }
+  return best;
+}
+
+function chooseRobberHex(c: Ctx): number {
+  return rankRobberHexes(c)[0];
+}
+
+function rankRobberHexes(c: Ctx): number[] {
+  const { board, state, pid, prof } = c;
+  const scored: [number, number][] = [];
+  for (const h of legalRobberHexes(board, state)) {
+    const hex = board.hexes[h];
+    const pips = hex.number ? PIPS[hex.number] : 0;
+    let score = 0;
+    for (const v of hex.vertices) {
+      const b = state.buildings[v];
+      if (!b) continue;
+      const mult = b.type === 'city' ? 2 : 1;
+      if (b.owner === pid) {
+        score -= pips * mult * 1.5 + 3;
+        continue;
+      }
+      const vp = publicVP(state, b.owner) + state.players[b.owner].devCards.length * 0.25 * prof.leaderAware;
+      const lead = 1 + prof.leaderAware * Math.max(0, vp - 3) * 0.2;
+      score += pips * mult * lead;
+      if (handSize(state.players[b.owner]) > 0) score += 1;
+    }
+    scored.push([h, score * jitter(c)]);
+  }
+  scored.sort((a, b) => b[1] - a[1]);
+  return scored.map((x) => x[0]);
+}
+
+function chooseVictim(c: Ctx): number {
+  const { state, prof } = c;
+  let best = state.stealCandidates[0];
+  let bestScore = -Infinity;
+  for (const p of state.stealCandidates) {
+    const score = handSize(state.players[p]) + publicVP(state, p) * prof.leaderAware;
+    if (score > bestScore) {
+      bestScore = score;
+      best = p;
+    }
+  }
+  return best;
+}
+
+export function botDiscard(board: Board, state: GameState, pid: number, mem: BotMemory): Partial<ResourceCounts> {
+  const c = makeCtx(board, state, pid, mem.rng);
+  const goal = buildGoals(c)[0];
+  const need = goal?.cost ?? {};
+  const hand = { ...state.players[pid].resources };
+  const out: Partial<ResourceCounts> = {};
+  let n = state.pendingDiscards[pid] ?? 0;
+  const vals = resourceValues(c, need);
+  while (n > 0) {
+    let worst: Resource | null = null;
+    let worstVal = Infinity;
+    for (const r of RESOURCES) {
+      if (hand[r] <= 0) continue;
+      const keepForGoal = hand[r] <= (need[r] ?? 0) ? 2.5 : 1;
+      const v = vals[r] * keepForGoal * (1 - Math.min(0.5, hand[r] * 0.06));
+      if (v < worstVal) {
+        worstVal = v;
+        worst = r;
+      }
+    }
+    if (!worst) break;
+    hand[worst]--;
+    out[worst] = (out[worst] ?? 0) + 1;
+    n--;
+  }
+  return out;
+}
+
+/** Should `pid` accept a trade where it gives `give` and receives `get`? */
+export function botAcceptsTrade(
+  board: Board,
+  state: GameState,
+  pid: number,
+  proposer: number,
+  give: Partial<ResourceCounts>,
+  get: Partial<ResourceCounts>,
+  mem: BotMemory,
+): boolean {
+  const me = state.players[pid];
+  for (const r of RESOURCES) if ((give[r] ?? 0) > me.resources[r]) return false;
+  const c = makeCtx(board, state, pid, mem.rng);
+  const prof = c.prof;
+  const proposerVP = publicVP(state, proposer);
+  if (prof.leaderAware > 0 && proposerVP >= state.vpToWin - (prof.leaderAware >= 1 ? 3 : 2)) return false;
+  const goal = buildGoals(c)[0];
+  const need = goal?.cost ?? {};
+  const vals = resourceValues(c, need);
+  let gain = 0;
+  for (const r of RESOURCES) gain += (get[r] ?? 0) * vals[r] - (give[r] ?? 0) * vals[r];
+  // giving away something my goal needs hurts extra
+  for (const r of RESOURCES) if ((give[r] ?? 0) > 0 && me.resources[r] - (give[r] ?? 0) < (need[r] ?? 0)) gain -= 0.5;
+  // helping the proposer
+  const helpPenalty = 0.1 * totalCards(get) * (1 + prof.leaderAware * Math.max(0, proposerVP - totalVP(state, pid)) * 0.15);
+  return gain - helpPenalty > prof.tradeMargin;
+}
+
+function offerKey(give: Partial<ResourceCounts>, get: Partial<ResourceCounts>) {
+  return JSON.stringify([give, get]);
+}
+
+/** Try to cover the goal's deficit with bank trades. Returns one trade action or null. */
+function bankTradeTowards(c: Ctx, cost: Partial<ResourceCounts>, allowPartial: boolean): Action | null {
+  const me = c.state.players[c.pid];
+  const ratios = tradeRatios(c.board, c.state, c.pid);
+  const deficits = RESOURCES.filter((r) => me.resources[r] < (cost[r] ?? 0) && c.state.bank[r] > 0);
+  if (!deficits.length) return null;
+  let deficit = 0;
+  let tradeable = 0;
+  for (const r of RESOURCES) {
+    const d = (cost[r] ?? 0) - me.resources[r];
+    if (d > 0) deficit += d;
+    else tradeable += Math.floor(-d / ratios[r]);
+  }
+  if (!allowPartial && tradeable < deficit) return null;
+  // give the resource with the most surplus relative to its ratio
+  let giveR: Resource | null = null;
+  let bestSurplus = 0;
+  for (const r of RESOURCES) {
+    const surplus = me.resources[r] - (cost[r] ?? 0);
+    if (surplus >= ratios[r] && surplus / ratios[r] > bestSurplus) {
+      bestSurplus = surplus / ratios[r];
+      giveR = r;
+    }
+  }
+  if (!giveR) return null;
+  const want = deficits.sort((a, b) => c.income[a] - c.income[b])[0];
+  return { type: 'bankTrade', give: giveR, get: want };
+}
+
+function goalAction(c: Ctx, g: Goal): Action | null {
+  const { board, state, pid } = c;
+  const me = state.players[pid];
+  if (g.kind === 'city' && canAfford(me, COSTS.city)) return { type: 'buildCity', vertex: g.target! };
+  if (g.kind === 'dev' && canAfford(me, COSTS.dev)) return { type: 'buyDev' };
+  if (g.kind === 'settlement') {
+    if (legalSettlements(board, state, pid).includes(g.target!)) {
+      if (canAfford(me, COSTS.settlement)) return { type: 'buildSettlement', vertex: g.target! };
+      return null;
+    }
+    // need roads first: build the next road on the path if we can still afford the rest soon
+    if (canAfford(me, COSTS.road)) {
+      const paths = roadPaths(board, state, pid, 4);
+      const e = paths.firstEdge.get(g.target!);
+      if (e !== undefined && legalRoads(board, state, pid).includes(e)) return { type: 'buildRoad', edge: e };
+    }
+  }
+  if (g.kind === 'road' && canAfford(me, COSTS.road)) {
+    const e = bestRoadExtension(c);
+    if (e !== null) return { type: 'buildRoad', edge: e };
+  }
+  return null;
+}
+
+function devCardPlay(c: Ctx, goal: Goal | undefined, beforeRoll: boolean): Action | null {
+  const { board, state, pid, prof } = c;
+  const playable = playableDevCards(state, pid);
+  if (!playable.length) return null;
+  const me = state.players[pid];
+  const robberOnMe = board.hexes[state.robberHex].vertices.some((v) => state.buildings[v]?.owner === pid) && board.hexes[state.robberHex].number !== null;
+  if (playable.includes('knight')) {
+    const la = state.largestArmyOwner;
+    const wouldTakeLA = me.knightsPlayed + 1 >= 3 && (la === null || (la !== pid && me.knightsPlayed + 1 > state.players[la].knightsPlayed));
+    const winNow = wouldTakeLA && totalVP(state, pid) + 2 >= state.vpToWin;
+    if (robberOnMe || winNow || (wouldTakeLA && !beforeRoll) || (!beforeRoll && c.rng.next() < 0.15)) return { type: 'playKnight' };
+  }
+  if (beforeRoll) return null;
+  if (playable.includes('monopoly')) {
+    let bestR: Resource = 'ore';
+    let bestN = 0;
+    for (const r of RESOURCES) {
+      let n = 0;
+      for (const p of state.players) {
+        if (p.id === pid) continue;
+        n += prof.cardCounting ? state.estimates[p.id][r] : incomeOf(board, state, p.id)[r] * 6;
+      }
+      const weighted = n * (goal && (goal.cost[r] ?? 0) > me.resources[r] ? 1.3 : 1);
+      if (weighted > bestN) {
+        bestN = weighted;
+        bestR = r;
+      }
+    }
+    if (bestN >= 3.5) return { type: 'playMonopoly', resource: bestR };
+  }
+  if (playable.includes('yearOfPlenty') && goal) {
+    const missing: Resource[] = [];
+    for (const r of RESOURCES) for (let i = me.resources[r]; i < (goal.cost[r] ?? 0); i++) missing.push(r);
+    if (missing.length >= 1 && missing.length <= 2) {
+      const a = missing[0];
+      const b = missing[1] ?? missing[0];
+      if (state.bank[a] > 0 && state.bank[b] > (a === b ? 1 : 0)) return { type: 'playYearOfPlenty', resources: [a, b] };
+    }
+  }
+  if (playable.includes('roadBuilding') && me.roadsLeft > 0 && goal && (goal.kind === 'settlement' || goal.kind === 'road')) {
+    if (legalRoads(board, state, pid).length > 0) return { type: 'playRoadBuilding' };
+  }
+  return null;
+}
+
+export function botMove(board: Board, state: GameState, pid: number, mem: BotMemory): BotMove {
+  if (mem.turn !== state.turn) {
+    mem.turn = state.turn;
+    mem.offers = 0;
+    mem.rejected = [];
+  }
+  const c = makeCtx(board, state, pid, mem.rng);
+  const act = (action: Action): BotMove => ({ kind: 'action', action });
+  const me = state.players[pid];
+
+  switch (state.phase) {
+    case 'setupSettlement':
+      return act({ type: 'placeSettlement', vertex: setupSettlement(c) });
+    case 'setupRoad':
+      return act({ type: 'placeRoad', edge: setupRoad(c) });
+    case 'roll': {
+      const k = devCardPlay(c, undefined, true);
+      return act(k ?? { type: 'roll' });
+    }
+    case 'robber':
+      return act({ type: 'moveRobber', hex: chooseRobberHex(c) });
+    case 'steal':
+      return act({ type: 'steal', victim: chooseVictim(c) });
+    case 'roadBuilding': {
+      const goals = buildGoals(c);
+      const g = goals.find((x) => x.kind === 'settlement' && !legalSettlements(board, state, pid).includes(x.target!));
+      if (g) {
+        const e = roadPaths(board, state, pid, 4).firstEdge.get(g.target!);
+        if (e !== undefined && legalRoads(board, state, pid).includes(e)) return act({ type: 'buildRoad', edge: e });
+      }
+      const ext = bestRoadExtension(c);
+      if (ext !== null) return act({ type: 'buildRoad', edge: ext });
+      return act({ type: 'endRoadBuilding' });
+    }
+    case 'main': {
+      const goals = buildGoals(c);
+      const goal = goals[0];
+      const dev = devCardPlay(c, goal, false);
+      if (dev) return act(dev);
+      // 1. pursue the best goal
+      for (const g of goals.slice(0, 3)) {
+        const a = goalAction(c, g);
+        if (a && (g === goal || g.utility > goal.utility * 0.75)) return act(a);
+      }
+      if (goal) {
+        const t = bankTradeTowards(c, goal.cost, false);
+        if (t) return act(t);
+        // 2. domestic trade offer for a small deficit
+        if (mem.offers < c.prof.maxOffers) {
+          const offer = makeOffer(c, goal, mem);
+          if (offer) {
+            mem.offers++;
+            mem.rejected.push(offerKey(offer.give, offer.get));
+            return offer;
+          }
+        }
+      }
+      // 3. secondary purchases with spare cards
+      for (const g of goals) {
+        if (g === goal) continue;
+        const a = goalAction(c, g);
+        if (!a) continue;
+        // only if it does not consume cards the main goal needs
+        const after = { ...me.resources };
+        for (const r of RESOURCES) after[r] -= g.kind === 'settlement' && a.type === 'buildRoad' ? COSTS.road[r] ?? 0 : g.cost[r] ?? 0;
+        const hurts = goal && RESOURCES.some((r) => (goal.cost[r] ?? 0) > 0 && after[r] < Math.min(goal.cost[r] ?? 0, me.resources[r]));
+        if (!hurts) return act(a);
+      }
+      // 4. too many cards: reduce robber exposure
+      if (handSize(me) > 7) {
+        if (canAfford(me, COSTS.dev) && state.devDeck.length) return act({ type: 'buyDev' });
+        const t = goal ? bankTradeTowards(c, goal.cost, true) : null;
+        if (t) return act(t);
+        if (canAfford(me, COSTS.road)) {
+          const e = bestRoadExtension(c);
+          if (e !== null) return act({ type: 'buildRoad', edge: e });
+        }
+      }
+      return act({ type: 'endTurn' });
+    }
+    default:
+      return act({ type: 'endTurn' });
+  }
+}
+
+function makeOffer(c: Ctx, goal: Goal, mem: BotMemory): Extract<BotMove, { kind: 'offer' }> | null {
+  const { state, pid } = c;
+  const me = state.players[pid];
+  const missing: Resource[] = [];
+  for (const r of RESOURCES) for (let i = me.resources[r]; i < (goal.cost[r] ?? 0); i++) missing.push(r);
+  if (missing.length === 0 || missing.length > 2) return null;
+  const want = missing[0];
+  // surplus: cards not needed for the goal
+  const spare = RESOURCES.filter((r) => me.resources[r] > (goal.cost[r] ?? 0) && r !== want).sort(
+    (a, b) => me.resources[b] - (goal.cost[b] ?? 0) - (me.resources[a] - (goal.cost[a] ?? 0)),
+  );
+  if (!spare.length) return null;
+  const giveR = spare[0];
+  const extra = me.resources[giveR] - (goal.cost[giveR] ?? 0);
+  const give: Partial<ResourceCounts> = { [giveR]: mem.offers > 0 && extra >= 2 ? 2 : 1 };
+  const get: Partial<ResourceCounts> = { [want]: 1 };
+  if (mem.rejected.includes(offerKey(give, get))) return null;
+  const to = state.players.filter((p) => p.id !== pid && handSize(p) > 0).map((p) => p.id);
+  if (!to.length) return null;
+  return { kind: 'offer', give, get, to };
+}
+
+/** Short human-readable description of what the bot is aiming for (for the UI tooltip). */
+export function botIntent(board: Board, state: GameState, pid: number): string {
+  const c = makeCtx(board, state, pid, new Rng(1));
+  const g = buildGoals(c)[0];
+  return g ? g.label : 'waiting';
+}
+
+/** Candidate moves for look-ahead search (Hard bot). */
+export function candidateMoves(board: Board, state: GameState, pid: number, mem: BotMemory): Action[] {
+  const c = makeCtx(board, state, pid, mem.rng);
+  if (state.phase === 'setupSettlement') return rankSetupSettlements(c).slice(0, 6).map((v) => ({ type: 'placeSettlement', vertex: v }));
+  if (state.phase === 'robber') return rankRobberHexes(c).slice(0, 4).map((h) => ({ type: 'moveRobber', hex: h }));
+  if (state.phase === 'main') {
+    const out: Action[] = [];
+    const key = (a: Action) => JSON.stringify(a);
+    const seen = new Set<string>();
+    const push = (a: Action | null) => {
+      if (a && !seen.has(key(a))) {
+        seen.add(key(a));
+        out.push(a);
+      }
+    };
+    const goals = buildGoals(c);
+    for (const g of goals.slice(0, 5)) {
+      push(goalAction(c, g));
+      if (!goalAction(c, g)) push(bankTradeTowards(c, g.cost, false));
+    }
+    if (out.length) push({ type: 'endTurn' });
+    return out;
+  }
+  return [];
+}

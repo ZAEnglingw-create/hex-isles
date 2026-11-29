@@ -1,0 +1,700 @@
+// The rules engine. Pure functions over (board, state). `applyAction` clones state, mutates the
+// clone and returns it, throwing an Error for any illegal action.
+import { nextRandom, Rng } from './rng';
+import {
+  COSTS,
+  RESOURCES,
+  TERRAIN_RESOURCE,
+  emptyCounts,
+  totalCards,
+  type Action,
+  type Board,
+  type DevCardType,
+  type GameState,
+  type Player,
+  type PlayerConfig,
+  type Resource,
+  type ResourceCounts,
+} from './types';
+
+export interface GameOptions {
+  seed: number;
+  firstPlayer?: number; // default random
+}
+
+export function createGame(board: Board, configs: PlayerConfig[], opts: GameOptions): GameState {
+  const rng = new Rng(opts.seed);
+  const deck: DevCardType[] = [
+    ...Array<DevCardType>(14).fill('knight'),
+    ...Array<DevCardType>(5).fill('victoryPoint'),
+    ...Array<DevCardType>(2).fill('roadBuilding'),
+    ...Array<DevCardType>(2).fill('yearOfPlenty'),
+    ...Array<DevCardType>(2).fill('monopoly'),
+  ];
+  rng.shuffle(deck);
+  const n = configs.length;
+  const first = opts.firstPlayer ?? rng.int(n);
+  const order = Array.from({ length: n }, (_, i) => (first + i) % n);
+  const players: Player[] = configs.map((c, id) => ({
+    ...c,
+    id,
+    resources: emptyCounts(),
+    devCards: [],
+    knightsPlayed: 0,
+    roadsLeft: 15,
+    settlementsLeft: 5,
+    citiesLeft: 4,
+    playedDevThisTurn: false,
+    longestRoad: 0,
+  }));
+  return {
+    players,
+    buildings: {},
+    roads: {},
+    robberHex: board.robberStart,
+    bank: { brick: 19, lumber: 19, wool: 19, grain: 19, ore: 19 },
+    devDeck: deck,
+    current: first,
+    phase: 'setupSettlement',
+    setupOrder: [...order, ...[...order].reverse()],
+    setupLastSettlement: null,
+    dice: null,
+    hasRolled: false,
+    turn: 0,
+    longestRoadOwner: null,
+    largestArmyOwner: null,
+    pendingDiscards: {},
+    roadBuildingLeft: 0,
+    phaseAfterRobber: 'main',
+    stealCandidates: [],
+    winner: null,
+    rng: rng.state,
+    log: [{ turn: 0, player: null, text: `New game on ${board.scenarioName}. ${players[first].name} places first.`, kind: 'system' }],
+    events: [],
+    estimates: players.map(() => emptyCounts()),
+    vpToWin: board.vpToWin,
+    tradesThisTurn: 0,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Queries
+// ---------------------------------------------------------------------------------------------
+
+export function canAfford(p: Player, cost: Partial<ResourceCounts>): boolean {
+  return RESOURCES.every((r) => p.resources[r] >= (cost[r] ?? 0));
+}
+
+function distanceRuleOk(board: Board, state: GameState, v: number): boolean {
+  if (state.buildings[v]) return false;
+  return board.vertices[v].neighbors.every((n) => !state.buildings[n]);
+}
+
+export function isSetupPhase(state: GameState): boolean {
+  return state.phase === 'setupSettlement' || state.phase === 'setupRoad';
+}
+
+export function legalSetupSettlements(board: Board, state: GameState): number[] {
+  return board.vertices.filter((v) => v.land && distanceRuleOk(board, state, v.id)).map((v) => v.id);
+}
+
+export function legalSetupRoads(board: Board, state: GameState): number[] {
+  const v = state.setupLastSettlement;
+  if (v === null) return [];
+  return board.vertices[v].edges.filter((e) => board.edges[e].land && state.roads[e] === undefined);
+}
+
+function roadConnects(board: Board, state: GameState, pid: number, edge: number): boolean {
+  for (const v of board.edges[edge].v) {
+    const b = state.buildings[v];
+    if (b && b.owner === pid) return true;
+    if (b && b.owner !== pid) continue; // opponent building blocks continuation through it
+    for (const e of board.vertices[v].edges) if (e !== edge && state.roads[e] === pid) return true;
+  }
+  return false;
+}
+
+export function legalRoads(board: Board, state: GameState, pid: number): number[] {
+  if (state.players[pid].roadsLeft <= 0) return [];
+  return board.edges.filter((e) => e.land && state.roads[e.id] === undefined && roadConnects(board, state, pid, e.id)).map((e) => e.id);
+}
+
+export function legalSettlements(board: Board, state: GameState, pid: number): number[] {
+  if (state.players[pid].settlementsLeft <= 0) return [];
+  return board.vertices
+    .filter((v) => v.land && distanceRuleOk(board, state, v.id) && v.edges.some((e) => state.roads[e] === pid))
+    .map((v) => v.id);
+}
+
+export function legalCities(state: GameState, pid: number): number[] {
+  if (state.players[pid].citiesLeft <= 0) return [];
+  return Object.entries(state.buildings)
+    .filter(([, b]) => b.owner === pid && b.type === 'settlement')
+    .map(([v]) => Number(v));
+}
+
+export function legalRobberHexes(board: Board, state: GameState): number[] {
+  return board.hexes.filter((h) => h.terrain !== 'sea' && h.id !== state.robberHex).map((h) => h.id);
+}
+
+export function playersOnHex(board: Board, state: GameState, hex: number): number[] {
+  const set = new Set<number>();
+  for (const v of board.hexes[hex].vertices) {
+    const b = state.buildings[v];
+    if (b) set.add(b.owner);
+  }
+  return [...set];
+}
+
+export function tradeRatios(board: Board, state: GameState, pid: number): ResourceCounts {
+  const ratios: ResourceCounts = { brick: 4, lumber: 4, wool: 4, grain: 4, ore: 4 };
+  for (const [v, b] of Object.entries(state.buildings)) {
+    if (b.owner !== pid) continue;
+    const h = board.vertices[Number(v)].harbor;
+    if (!h) continue;
+    if (h === 'any') for (const r of RESOURCES) ratios[r] = Math.min(ratios[r], 3);
+    else ratios[h] = 2;
+  }
+  return ratios;
+}
+
+export function publicVP(state: GameState, pid: number): number {
+  let vp = 0;
+  for (const b of Object.values(state.buildings)) if (b.owner === pid) vp += b.type === 'city' ? 2 : 1;
+  if (state.longestRoadOwner === pid) vp += 2;
+  if (state.largestArmyOwner === pid) vp += 2;
+  return vp;
+}
+
+export function hiddenVP(state: GameState, pid: number): number {
+  return state.players[pid].devCards.filter((c) => c.type === 'victoryPoint').length;
+}
+
+export function totalVP(state: GameState, pid: number): number {
+  return publicVP(state, pid) + hiddenVP(state, pid);
+}
+
+export function handSize(p: Player): number {
+  return totalCards(p.resources);
+}
+
+/** Dev cards playable now (one per turn, not bought this turn, VP cards are passive). */
+export function playableDevCards(state: GameState, pid: number): DevCardType[] {
+  const p = state.players[pid];
+  if (pid !== state.current || p.playedDevThisTurn) return [];
+  if (state.phase !== 'main' && state.phase !== 'roll') return [];
+  const set = new Set<DevCardType>();
+  for (const c of p.devCards) if (c.type !== 'victoryPoint' && c.boughtTurn < state.turn) set.add(c.type);
+  return [...set];
+}
+
+/** Longest single trail of `pid`'s roads; opponent buildings break the trail. */
+export function longestRoadLength(board: Board, state: GameState, pid: number): number {
+  const myEdges = board.edges.filter((e) => state.roads[e.id] === pid);
+  if (myEdges.length === 0) return 0;
+  const visited = new Set<number>();
+  const blocked = (v: number) => {
+    const b = state.buildings[v];
+    return !!b && b.owner !== pid;
+  };
+  const dfs = (v: number): number => {
+    let best = 0;
+    for (const e of board.vertices[v].edges) {
+      if (state.roads[e] !== pid || visited.has(e)) continue;
+      const [a, b] = board.edges[e].v;
+      const other = a === v ? b : a;
+      visited.add(e);
+      const len = 1 + (blocked(other) ? 0 : dfs(other));
+      visited.delete(e);
+      if (len > best) best = len;
+    }
+    return best;
+  };
+  let best = 0;
+  const starts = new Set<number>();
+  for (const e of myEdges) for (const v of e.v) starts.add(v);
+  for (const v of starts) best = Math.max(best, dfs(v));
+  return best;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mutation helpers (operate on the cloned state)
+// ---------------------------------------------------------------------------------------------
+
+function normalizeEstimate(s: GameState, pid: number) {
+  const est = s.estimates[pid];
+  const actual = handSize(s.players[pid]);
+  for (const r of RESOURCES) if (est[r] < 0) est[r] = 0;
+  const sum = totalCards(est);
+  if (actual === 0) {
+    for (const r of RESOURCES) est[r] = 0;
+  } else if (sum === 0) {
+    for (const r of RESOURCES) est[r] = actual / 5;
+  } else if (Math.abs(sum - actual) > 1e-9) {
+    for (const r of RESOURCES) est[r] *= actual / sum;
+  }
+}
+
+function gain(s: GameState, pid: number, r: Resource, n: number) {
+  if (n <= 0) return;
+  s.players[pid].resources[r] += n;
+  s.estimates[pid][r] += n;
+  s.bank[r] -= n;
+}
+
+function pay(s: GameState, pid: number, cost: Partial<ResourceCounts>) {
+  for (const r of RESOURCES) {
+    const n = cost[r] ?? 0;
+    if (!n) continue;
+    s.players[pid].resources[r] -= n;
+    s.estimates[pid][r] -= n;
+    s.bank[r] += n;
+  }
+  normalizeEstimate(s, pid);
+}
+
+function transfer(s: GameState, from: number, to: number, r: Resource, n: number, publicKnown: boolean) {
+  if (n <= 0) return;
+  s.players[from].resources[r] -= n;
+  s.players[to].resources[r] += n;
+  if (publicKnown) {
+    s.estimates[from][r] -= n;
+    s.estimates[to][r] += n;
+  } else {
+    // Observers only know a card moved: shift expected composition.
+    const est = s.estimates[from];
+    const tot = totalCards(est) || 1;
+    for (const x of RESOURCES) {
+      const frac = (est[x] / tot) * n;
+      est[x] -= frac;
+      s.estimates[to][x] += frac;
+    }
+  }
+  normalizeEstimate(s, from);
+  normalizeEstimate(s, to);
+}
+
+function rand(s: GameState): number {
+  const [v, ns] = nextRandom(s.rng);
+  s.rng = ns;
+  return v;
+}
+
+function log(s: GameState, text: string, kind?: GameState['log'][number]['kind'], player: number | null = s.current) {
+  s.log.push({ turn: s.turn, player, text, kind });
+  if (s.log.length > 400) s.log.splice(0, s.log.length - 400);
+}
+
+const fmt = (c: Partial<ResourceCounts>) =>
+  RESOURCES.filter((r) => (c[r] ?? 0) > 0)
+    .map((r) => `${c[r]} ${r}`)
+    .join(', ');
+
+function updateLongestRoad(board: Board, s: GameState) {
+  const lengths = s.players.map((p) => longestRoadLength(board, s, p.id));
+  s.players.forEach((p, i) => (p.longestRoad = lengths[i]));
+  const before = s.longestRoadOwner;
+  const max = Math.max(...lengths);
+  let owner = before;
+  if (before !== null && lengths[before] >= 5 && lengths[before] >= max) {
+    owner = before; // holder keeps when still longest or tied
+  } else {
+    const leaders = lengths.map((l, i) => (l === max && max >= 5 ? i : -1)).filter((i) => i >= 0);
+    owner = leaders.length === 1 ? leaders[0] : null;
+  }
+  if (owner !== before) {
+    s.longestRoadOwner = owner;
+    s.events.push({ type: 'award', what: 'longestRoad', player: owner });
+    if (owner !== null) log(s, `${s.players[owner].name} takes the Longest Road (${lengths[owner]}).`, 'system', owner);
+    else log(s, `The Longest Road card is set aside (tie or broken road).`, 'system', null);
+  }
+}
+
+function updateLargestArmy(s: GameState, pid: number) {
+  const k = s.players[pid].knightsPlayed;
+  const owner = s.largestArmyOwner;
+  if (k >= 3 && (owner === null || (owner !== pid && k > s.players[owner].knightsPlayed))) {
+    s.largestArmyOwner = pid;
+    s.events.push({ type: 'award', what: 'largestArmy', player: pid });
+    log(s, `${s.players[pid].name} takes the Largest Army (${k} knights).`, 'system', pid);
+  }
+}
+
+function checkWin(s: GameState) {
+  if (s.winner !== null || isSetupPhase(s)) return;
+  const vp = totalVP(s, s.current);
+  if (vp >= s.vpToWin) {
+    s.winner = s.current;
+    s.phase = 'gameOver';
+    s.events.push({ type: 'win', player: s.current });
+    log(s, `${s.players[s.current].name} wins with ${vp} victory points!`, 'win');
+  }
+}
+
+function produce(board: Board, s: GameState, roll: number) {
+  const owed: Record<Resource, Map<number, number>> = {
+    brick: new Map(),
+    lumber: new Map(),
+    wool: new Map(),
+    grain: new Map(),
+    ore: new Map(),
+  };
+  const hexOf: Record<Resource, number[]> = { brick: [], lumber: [], wool: [], grain: [], ore: [] };
+  for (const h of board.hexes) {
+    if (h.number !== roll || h.id === s.robberHex) continue;
+    const r = TERRAIN_RESOURCE[h.terrain];
+    if (!r) continue;
+    hexOf[r].push(h.id);
+    for (const v of h.vertices) {
+      const b = s.buildings[v];
+      if (!b) continue;
+      owed[r].set(b.owner, (owed[r].get(b.owner) ?? 0) + (b.type === 'city' ? 2 : 1));
+    }
+  }
+  const parts: string[] = [];
+  for (const r of RESOURCES) {
+    const m = owed[r];
+    if (m.size === 0) continue;
+    const total = [...m.values()].reduce((a, b) => a + b, 0);
+    if (total > s.bank[r]) {
+      if (m.size === 1) {
+        const [pid] = [...m.keys()];
+        const amt = s.bank[r];
+        gain(s, pid, r, amt);
+        if (amt > 0) s.events.push({ type: 'produce', player: pid, resource: r, amount: amt, hex: hexOf[r][0] });
+        parts.push(`bank short of ${r}: ${s.players[pid].name} gets ${amt}`);
+      } else {
+        parts.push(`bank short of ${r}: nobody receives it`);
+      }
+      continue;
+    }
+    for (const [pid, amt] of m) {
+      gain(s, pid, r, amt);
+      const hex = hexOf[r].find((h) => board.hexes[h].vertices.some((v) => s.buildings[v]?.owner === pid)) ?? hexOf[r][0];
+      s.events.push({ type: 'produce', player: pid, resource: r, amount: amt, hex });
+    }
+  }
+  if (parts.length) log(s, parts.join('; '), 'roll', null);
+}
+
+function beginRobber(board: Board, s: GameState, returnPhase: GameState['phase']) {
+  s.phaseAfterRobber = returnPhase;
+  s.phase = 'robber';
+}
+
+function finishRobberMove(board: Board, s: GameState) {
+  const cands = playersOnHex(board, s, s.robberHex).filter((p) => p !== s.current && handSize(s.players[p]) > 0);
+  if (cands.length === 0) {
+    s.phase = s.phaseAfterRobber;
+  } else if (cands.length === 1) {
+    doSteal(s, cands[0]);
+    s.phase = s.phaseAfterRobber;
+  } else {
+    s.stealCandidates = cands;
+    s.phase = 'steal';
+  }
+}
+
+function doSteal(s: GameState, victim: number) {
+  const p = s.players[victim];
+  const total = handSize(p);
+  if (total === 0) return;
+  let k = Math.floor(rand(s) * total);
+  let res: Resource = 'brick';
+  for (const r of RESOURCES) {
+    if (k < p.resources[r]) {
+      res = r;
+      break;
+    }
+    k -= p.resources[r];
+  }
+  transfer(s, victim, s.current, res, 1, false);
+  s.events.push({ type: 'steal', thief: s.current, victim, resource: res });
+  log(s, `${s.players[s.current].name} steals a card from ${p.name}.`, 'robber');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Apply
+// ---------------------------------------------------------------------------------------------
+
+function assert(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+export function clone(state: GameState): GameState {
+  return structuredClone(state);
+}
+
+/** `actor` is the player taking the action (needed for discards by non-current players). */
+export function applyAction(board: Board, state: GameState, action: Action, actor: number = state.current): GameState {
+  assert(state.phase !== 'gameOver', 'Game is over');
+  const s = clone(state);
+  s.events = [];
+  const pid = s.current;
+  const me = s.players[pid];
+  if (action.type !== 'discard') assert(actor === pid, 'Not your turn');
+
+  switch (action.type) {
+    case 'placeSettlement': {
+      assert(s.phase === 'setupSettlement', 'Not in setup');
+      assert(legalSetupSettlements(board, s).includes(action.vertex), 'Illegal settlement location');
+      s.buildings[action.vertex] = { owner: pid, type: 'settlement' };
+      me.settlementsLeft--;
+      s.setupLastSettlement = action.vertex;
+      s.events.push({ type: 'build', what: 'settlement', player: pid, at: action.vertex });
+      const second = s.setupOrder.length <= s.players.length;
+      if (second) {
+        const got: Partial<ResourceCounts> = {};
+        for (const h of board.vertices[action.vertex].hexes) {
+          const r = TERRAIN_RESOURCE[board.hexes[h].terrain];
+          if (r) {
+            gain(s, pid, r, 1);
+            got[r] = (got[r] ?? 0) + 1;
+            s.events.push({ type: 'produce', player: pid, resource: r, amount: 1, hex: h });
+          }
+        }
+        log(s, `${me.name} places a second settlement${Object.keys(got).length ? ` and receives ${fmt(got)}` : ''}.`, 'build');
+      } else log(s, `${me.name} places a settlement.`, 'build');
+      s.phase = 'setupRoad';
+      break;
+    }
+    case 'placeRoad': {
+      assert(s.phase === 'setupRoad', 'Not in setup');
+      assert(legalSetupRoads(board, s).includes(action.edge), 'Road must touch the settlement just placed');
+      s.roads[action.edge] = pid;
+      me.roadsLeft--;
+      s.events.push({ type: 'build', what: 'road', player: pid, at: action.edge });
+      s.setupOrder.shift();
+      s.setupLastSettlement = null;
+      if (s.setupOrder.length) {
+        s.current = s.setupOrder[0];
+        s.phase = 'setupSettlement';
+      } else {
+        // Starting player (first in round one) begins.
+        s.current = s.players.length ? state.setupOrder[0] : 0;
+        s.phase = 'roll';
+        s.turn = 1;
+        updateLongestRoad(board, s);
+        log(s, `Setup complete. ${s.players[s.current].name} rolls first.`, 'system', null);
+      }
+      break;
+    }
+    case 'roll': {
+      assert(s.phase === 'roll', 'Cannot roll now');
+      let d1: number, d2: number;
+      if (action.forced) [d1, d2] = action.forced;
+      else {
+        d1 = 1 + Math.floor(rand(s) * 6);
+        d2 = 1 + Math.floor(rand(s) * 6);
+      }
+      s.dice = [d1, d2];
+      s.hasRolled = true;
+      const sum = d1 + d2;
+      s.events.push({ type: 'roll', dice: [d1, d2] });
+      log(s, `${me.name} rolls ${sum}.`, 'roll');
+      if (sum === 7) {
+        s.pendingDiscards = {};
+        for (const p of s.players) {
+          const n = handSize(p);
+          if (n > 7) s.pendingDiscards[p.id] = Math.floor(n / 2);
+        }
+        if (Object.keys(s.pendingDiscards).length) s.phase = 'discard';
+        else beginRobber(board, s, 'main');
+        s.phaseAfterRobber = 'main';
+      } else {
+        produce(board, s, sum);
+        s.phase = 'main';
+      }
+      break;
+    }
+    case 'discard': {
+      assert(s.phase === 'discard', 'No discard pending');
+      const need = s.pendingDiscards[action.player];
+      assert(need !== undefined, 'This player does not need to discard');
+      assert(totalCards(action.cards) === need, `Must discard exactly ${need}`);
+      const p = s.players[action.player];
+      for (const r of RESOURCES) assert((action.cards[r] ?? 0) <= p.resources[r] && (action.cards[r] ?? 0) >= 0, 'Not enough cards');
+      pay(s, action.player, action.cards);
+      delete s.pendingDiscards[action.player];
+      s.events.push({ type: 'discard', player: action.player, count: need });
+      log(s, `${p.name} discards ${fmt(action.cards)}.`, 'robber', action.player);
+      if (Object.keys(s.pendingDiscards).length === 0) beginRobber(board, s, 'main');
+      break;
+    }
+    case 'moveRobber': {
+      assert(s.phase === 'robber', 'Cannot move the robber now');
+      assert(legalRobberHexes(board, s).includes(action.hex), 'Illegal robber hex');
+      s.robberHex = action.hex;
+      s.events.push({ type: 'robber', hex: action.hex });
+      log(s, `${me.name} moves the robber.`, 'robber');
+      finishRobberMove(board, s);
+      break;
+    }
+    case 'steal': {
+      assert(s.phase === 'steal' && s.stealCandidates.includes(action.victim), 'Illegal steal');
+      doSteal(s, action.victim);
+      s.stealCandidates = [];
+      s.phase = s.phaseAfterRobber;
+      break;
+    }
+    case 'buildRoad': {
+      const free = s.phase === 'roadBuilding';
+      assert(s.phase === 'main' || free, 'Cannot build now');
+      assert(legalRoads(board, s, pid).includes(action.edge), 'Illegal road');
+      if (!free) {
+        assert(canAfford(me, COSTS.road), 'Cannot afford a road');
+        pay(s, pid, COSTS.road);
+      }
+      s.roads[action.edge] = pid;
+      me.roadsLeft--;
+      s.events.push({ type: 'build', what: 'road', player: pid, at: action.edge });
+      log(s, `${me.name} builds a road${free ? ' (Road Building)' : ''}.`, 'build');
+      updateLongestRoad(board, s);
+      if (free) {
+        s.roadBuildingLeft--;
+        if (s.roadBuildingLeft <= 0 || legalRoads(board, s, pid).length === 0) {
+          s.roadBuildingLeft = 0;
+          s.phase = s.phaseAfterRobber;
+        }
+      }
+      break;
+    }
+    case 'endRoadBuilding': {
+      assert(s.phase === 'roadBuilding', 'Not building roads');
+      s.roadBuildingLeft = 0;
+      s.phase = s.phaseAfterRobber;
+      break;
+    }
+    case 'buildSettlement': {
+      assert(s.phase === 'main', 'Cannot build now');
+      assert(legalSettlements(board, s, pid).includes(action.vertex), 'Illegal settlement location');
+      assert(canAfford(me, COSTS.settlement), 'Cannot afford a settlement');
+      pay(s, pid, COSTS.settlement);
+      s.buildings[action.vertex] = { owner: pid, type: 'settlement' };
+      me.settlementsLeft--;
+      s.events.push({ type: 'build', what: 'settlement', player: pid, at: action.vertex });
+      log(s, `${me.name} builds a settlement.`, 'build');
+      updateLongestRoad(board, s);
+      break;
+    }
+    case 'buildCity': {
+      assert(s.phase === 'main', 'Cannot build now');
+      assert(legalCities(s, pid).includes(action.vertex), 'Illegal city location');
+      assert(canAfford(me, COSTS.city), 'Cannot afford a city');
+      pay(s, pid, COSTS.city);
+      s.buildings[action.vertex] = { owner: pid, type: 'city' };
+      me.citiesLeft--;
+      me.settlementsLeft++;
+      s.events.push({ type: 'build', what: 'city', player: pid, at: action.vertex });
+      log(s, `${me.name} upgrades to a city.`, 'build');
+      break;
+    }
+    case 'buyDev': {
+      assert(s.phase === 'main', 'Cannot buy now');
+      assert(s.devDeck.length > 0, 'No development cards left');
+      assert(canAfford(me, COSTS.dev), 'Cannot afford a development card');
+      pay(s, pid, COSTS.dev);
+      const card = s.devDeck.shift()!;
+      me.devCards.push({ type: card, boughtTurn: s.turn });
+      s.events.push({ type: 'devBought', player: pid });
+      log(s, `${me.name} buys a development card.`, 'dev');
+      break;
+    }
+    case 'playKnight':
+    case 'playRoadBuilding':
+    case 'playYearOfPlenty':
+    case 'playMonopoly': {
+      const type: DevCardType =
+        action.type === 'playKnight' ? 'knight' : action.type === 'playRoadBuilding' ? 'roadBuilding' : action.type === 'playYearOfPlenty' ? 'yearOfPlenty' : 'monopoly';
+      assert(playableDevCards(s, pid).includes(type), 'You cannot play that card now');
+      const idx = me.devCards.findIndex((c) => c.type === type && c.boughtTurn < s.turn);
+      me.devCards.splice(idx, 1);
+      me.playedDevThisTurn = true;
+      s.events.push({ type: 'devPlayed', player: pid, card: type });
+      const returnPhase = s.phase; // 'roll' or 'main'
+      if (action.type === 'playKnight') {
+        me.knightsPlayed++;
+        log(s, `${me.name} plays a Knight.`, 'dev');
+        updateLargestArmy(s, pid);
+        beginRobber(board, s, returnPhase);
+      } else if (action.type === 'playRoadBuilding') {
+        log(s, `${me.name} plays Road Building.`, 'dev');
+        s.roadBuildingLeft = Math.min(2, me.roadsLeft);
+        s.phaseAfterRobber = returnPhase;
+        s.phase = s.roadBuildingLeft > 0 && legalRoads(board, s, pid).length > 0 ? 'roadBuilding' : returnPhase;
+      } else if (action.type === 'playYearOfPlenty') {
+        const [a, b] = action.resources;
+        const need: Partial<ResourceCounts> = {};
+        need[a] = (need[a] ?? 0) + 1;
+        need[b] = (need[b] ?? 0) + 1;
+        for (const r of RESOURCES) assert(s.bank[r] >= (need[r] ?? 0), `The bank has no ${r} left`);
+        gain(s, pid, a, 1);
+        gain(s, pid, b, 1);
+        log(s, `${me.name} plays Year of Plenty: ${fmt(need)}.`, 'dev');
+      } else {
+        const r = action.resource;
+        let got = 0;
+        for (const p of s.players) {
+          if (p.id === pid) continue;
+          const n = p.resources[r];
+          if (n > 0) {
+            transfer(s, p.id, pid, r, n, true);
+            got += n;
+          }
+          s.estimates[p.id][r] = 0;
+          normalizeEstimate(s, p.id);
+        }
+        log(s, `${me.name} plays Monopoly on ${r} and collects ${got}.`, 'dev');
+      }
+      break;
+    }
+    case 'bankTrade': {
+      assert(s.phase === 'main', 'Trade only after rolling');
+      const count = action.count ?? 1;
+      assert(action.give !== action.get, 'Cannot trade like resources');
+      const ratio = tradeRatios(board, s, pid)[action.give];
+      const giveN = ratio * count;
+      assert(me.resources[action.give] >= giveN, 'Not enough cards');
+      assert(s.bank[action.get] >= count, 'The bank has run out of that resource');
+      pay(s, pid, { [action.give]: giveN });
+      gain(s, pid, action.get, count);
+      s.events.push({ type: 'trade', a: pid, b: 'bank' });
+      log(s, `${me.name} trades ${giveN} ${action.give} for ${count} ${action.get} (${ratio}:1).`, 'trade');
+      break;
+    }
+    case 'playerTrade': {
+      assert(s.phase === 'main', 'Trade only after rolling');
+      const partner = s.players[action.partner];
+      assert(partner && partner.id !== pid, 'Invalid trade partner');
+      assert(totalCards(action.give) > 0 && totalCards(action.get) > 0, 'Gifts are not allowed');
+      for (const r of RESOURCES) {
+        assert(!((action.give[r] ?? 0) > 0 && (action.get[r] ?? 0) > 0), 'Cannot trade like resources');
+        assert(me.resources[r] >= (action.give[r] ?? 0), `${me.name} lacks ${r}`);
+        assert(partner.resources[r] >= (action.get[r] ?? 0), `${partner.name} lacks ${r}`);
+      }
+      for (const r of RESOURCES) {
+        transfer(s, pid, partner.id, r, action.give[r] ?? 0, true);
+        transfer(s, partner.id, pid, r, action.get[r] ?? 0, true);
+      }
+      s.tradesThisTurn++;
+      s.events.push({ type: 'trade', a: pid, b: partner.id });
+      log(s, `${me.name} trades ${fmt(action.give)} to ${partner.name} for ${fmt(action.get)}.`, 'trade');
+      break;
+    }
+    case 'endTurn': {
+      assert(s.phase === 'main', 'Finish your turn actions first');
+      me.playedDevThisTurn = false;
+      s.current = (pid + 1) % s.players.length;
+      s.phase = 'roll';
+      s.hasRolled = false;
+      s.dice = null;
+      s.turn++;
+      s.tradesThisTurn = 0;
+      break;
+    }
+    default:
+      throw new Error(`Unknown action ${(action as Action).type}`);
+  }
+  checkWin(s);
+  return s;
+}

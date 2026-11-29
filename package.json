@@ -1,0 +1,22 @@
+{
+  "name": "hex-isles",
+  "version": "1.0.0",
+  "description": "Hex Isles: a single-player island trading game with computer opponents",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/copy-build.mjs",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "sim": "tsx sim/simulate.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vite-plugin-singlefile": "^2.0.3",
+    "vitest": "^2.1.8"
+  },
+  "private": true,
+  "type": "module"
+}
