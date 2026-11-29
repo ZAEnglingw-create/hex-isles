@@ -38,6 +38,9 @@ import { SCENARIOS, getScenario } from '../scenarios/scenarios';
 import { DEV_HELP, DEV_LABEL, devIcon, RESOURCE_COLORS, RESOURCE_LABEL, resourceIconSvg } from './art';
 import { BoardView } from './boardView';
 import { CHARACTERS, avatarSvg, getCharacter, type Mood } from './avatars';
+import { emptyCareer, loadCareer, recordGame, saveCareer, type Career } from './career';
+import { DATA_SUBFOLDER, folderStatus, linkFolder, reconnectFolder, unlinkFolder, type FolderStatus } from './storage';
+import { careerHtml, thisGameHtml, wireCharts } from './statsView';
 
 const PLAYER_COLORS = [
   { name: 'Crimson', value: '#d63c3c' },
@@ -162,13 +165,17 @@ export class App {
   private modalOpen = false;
   private lastLogLen = 0;
   private gameGen = 0;
+  private career: Career = emptyCareer();
+  private folder: FolderStatus = { state: 'none' };
   private paused = false;
+  private waitUntil = 0; // computer players wait until animations like the dice throw finish
   private tilt = safeGet('hex-isles-tilt') !== '0';
 
   constructor(root: HTMLElement) {
     this.root = root;
     this.loadSetup();
     this.showStart();
+    void this.refreshCareer();
     window.addEventListener('keydown', (e) => this.onKey(e));
     // Scale panels, cards and text with the window so small and large screens both work.
     const fit = () => {
@@ -263,6 +270,7 @@ export class App {
             <button class="ghost" id="reroll">New map</button>
           </section>
         </div>
+        <div class="career-summary" id="career-summary"></div>
         <div class="start-actions">
           <button class="ghost" id="load">Load game…</button>
           ${save ? `<button class="ghost" id="resume">Resume last game</button>` : ''}
@@ -403,6 +411,7 @@ export class App {
       this.startGame(null);
     });
     $('#load', el).addEventListener('click', () => this.openLoad());
+    this.renderCareerSummary();
     $('#resume', el)?.addEventListener('click', () => {
       try {
         const sg = JSON.parse(save!) as SaveGame;
@@ -413,6 +422,87 @@ export class App {
         this.showStart();
       }
     });
+  }
+
+  /** Reload statistics and folder status, then refresh the start-screen summary. */
+  private async refreshCareer() {
+    this.folder = await folderStatus();
+    this.career = (await loadCareer()).career;
+    this.renderCareerSummary();
+  }
+
+  private async persistCareer() {
+    const ok = await saveCareer(this.career);
+    if (!ok && this.folder.state === 'linked') this.folder = await folderStatus();
+  }
+
+  private folderLine(): string {
+    const f = this.folder;
+    if (f.state === 'unsupported') return `<span class="muted small">Saved in this browser. (Folder saving needs Chrome or Edge.)</span>`;
+    if (f.state === 'none') return `<span class="muted small">Saved in this browser only.</span> <button class="small-btn" data-folder="link">Link a stats folder…</button>`;
+    if (f.state === 'needs-permission') return `<span class="muted small">Folder <b>${esc(f.name)}</b> needs permission again.</span> <button class="small-btn primary" data-folder="reconnect">Reconnect folder</button>`;
+    return `<span class="small">✔ Saved in <b>${esc(f.name)}\\${DATA_SUBFOLDER}</b></span> <button class="small-btn ghost" data-folder="unlink" title="Stop saving to this folder">Unlink</button>`;
+  }
+
+  private wireFolderButtons(root: HTMLElement, after: () => void) {
+    root.querySelectorAll<HTMLElement>('[data-folder]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try {
+          const what = b.dataset.folder;
+          if (what === 'link') this.folder = await linkFolder();
+          else if (what === 'reconnect') this.folder = await reconnectFolder();
+          else {
+            await unlinkFolder();
+            this.folder = await folderStatus();
+          }
+          if (this.folder.state === 'linked') {
+            // merge: keep whichever copy is newer, then write it to the folder
+            this.career = (await loadCareer()).career;
+            await this.persistCareer();
+          }
+        } catch {
+          /* picker cancelled */
+        }
+        after();
+      }),
+    );
+  }
+
+  private renderCareerSummary() {
+    const box = document.getElementById('career-summary');
+    if (!box) return;
+    const c = this.career;
+    box.innerHTML = `<div class="cs-line"><b>My record:</b> ${c.gamesWon} won of ${c.gamesFinished} played${
+      c.gamesFinished ? ` (${Math.round((100 * c.gamesWon) / c.gamesFinished)}%)` : ''
+    } <button class="small-btn" id="mystats">My statistics</button></div><div class="cs-line">${this.folderLine()}</div>`;
+    $('#mystats', box).addEventListener('click', () => this.openStats('career'));
+    this.wireFolderButtons(box, () => this.renderCareerSummary());
+  }
+
+  private openStats(tab: 'game' | 'career') {
+    const inGame = !!document.querySelector('.game') && !!this.state;
+    const m = this.openModal(`<div class="stats-modal">
+      <div class="stats-head"><h3>Statistics</h3>
+        <div class="seg" id="stab">${inGame ? `<button data-t="game">This game</button>` : ''}<button data-t="career">My record</button></div></div>
+      <div class="stats-body" id="sbody"></div>
+      <div class="stats-foot"><div id="sfolder">${this.folderLine()}</div><button class="primary" id="sclose">Close</button></div>
+    </div>`, true);
+    m.classList.add('wide');
+    const body = $('#sbody', m);
+    const show = (t: 'game' | 'career') => {
+      m.querySelectorAll<HTMLElement>('#stab button').forEach((b) => b.classList.toggle('sel', b.dataset.t === t));
+      body.innerHTML = t === 'game' && inGame ? thisGameHtml(this.board, this.state, (pid) => this.avatarOf(pid, 22)) : careerHtml(this.career);
+      wireCharts(body);
+    };
+    m.querySelectorAll<HTMLElement>('#stab button').forEach((b) => b.addEventListener('click', () => show(b.dataset.t as 'game' | 'career')));
+    $('#sclose', m).addEventListener('click', () => this.closeModal());
+    const refreshFolder = () => {
+      $('#sfolder', m).innerHTML = this.folderLine();
+      this.wireFolderButtons($('#sfolder', m), refreshFolder);
+      if (!inGame || m.querySelector('#stab .sel')?.getAttribute('data-t') === 'career') show('career');
+    };
+    this.wireFolderButtons($('#sfolder', m), refreshFolder);
+    show(inGame ? tab : 'career');
   }
 
   /** Computer players get the characters you did not pick, in order. */
@@ -458,6 +548,11 @@ export class App {
     this.gameGen++;
     const vpToWin = Math.min(maxVP(s.extended), s.vpTarget ?? sc.vpToWin);
     this.state = saved ?? createGame(this.board, configs, { seed: s.seed ^ 0x5bd1e995, vpToWin, pieces: s.extended ? EXTENDED_PIECES : undefined });
+    if (!this.state.gameId) this.state.gameId = `${Date.now().toString(36)}-${randomSeed().toString(36)}`;
+    if (!saved) {
+      this.career.gamesStarted++;
+      void this.persistCareer();
+    }
     this.mems = configs.map((_, i) => newMemory(s.seed + i * 7919));
     this.mode = 'none';
     this.lastLogLen = 0;
@@ -478,7 +573,7 @@ export class App {
             <button class="ghost small-btn" id="pause" title="Pause the computer players (P)">Pause</button>
           </div>
           <button class="ghost small-btn" id="view3d" title="Toggle the tilted 3D view">${this.tilt ? '3D view: on' : '3D view: off'}</button>
-          <button class="ghost small-btn" id="savebtn" title="Save the game (Ctrl+S)">Save</button><button class="ghost small-btn" id="costs">Building costs</button><button class="ghost small-btn" id="menu">Menu</button></div>
+          <button class="ghost small-btn" id="statsbtn" title="Dice, robber and your record">Stats</button><button class="ghost small-btn" id="savebtn" title="Save the game (Ctrl+S)">Save</button><button class="ghost small-btn" id="costs">Building costs</button><button class="ghost small-btn" id="menu">Menu</button></div>
       </header>
       <main class="main">
         <div class="board-wrap" id="boardwrap"><div class="board" id="board"></div><div class="toasts" id="toasts"></div>
@@ -501,6 +596,7 @@ export class App {
     this.view.setColors(this.state.players.map((p) => p.color));
     $('#menu').addEventListener('click', () => this.openMenu());
     $('#savebtn').addEventListener('click', () => this.openSave());
+    $('#statsbtn').addEventListener('click', () => this.openStats('game'));
     const ts = $('#topspeed', el) as HTMLInputElement;
     ts.addEventListener('input', () => this.setSpeed(Number(ts.value)));
     $('#pause').addEventListener('click', () => this.togglePause());
@@ -593,6 +689,7 @@ export class App {
     this.render();
     const st = this.state;
     if (st.phase === 'gameOver') {
+      if (recordGame(this.career, st, this.human, st.gameId ?? `seed-${this.setup.seed}`, this.board.scenarioName)) void this.persistCareer();
       this.showGameOver();
       return;
     }
@@ -620,7 +717,7 @@ export class App {
       return;
     }
     if (st.players[st.current].isAI) {
-      const pause = st.phase === 'roll' ? this.delay() * 1.2 : this.delay();
+      const pause = Math.max(st.phase === 'roll' ? this.delay() * 1.2 : this.delay(), this.waitUntil - Date.now());
       this.aiTimer = window.setTimeout(() => this.aiStep(), pause);
       return;
     }
@@ -946,7 +1043,7 @@ export class App {
           break;
         case 'produce':
           this.view.flashHex(ev.hex);
-          for (let i = 0; i < Math.min(ev.amount, 3); i++) setTimeout(() => this.flyResource(ev.resource, ev.hex, ev.player), (380 + i * 120) * this.animScale());
+          for (let i = 0; i < Math.min(ev.amount, 3); i++) setTimeout(() => this.flyResource(ev.resource, ev.hex, ev.player), this.throwMs() * 0.9 + (120 + i * 120) * this.animScale());
           break;
         case 'steal':
           this.setMood(ev.thief, 'happy');
@@ -975,24 +1072,94 @@ export class App {
     }
   }
 
+  /** Time the dice throw takes (ms), so production and computer moves wait for it. */
+  private throwMs(): number {
+    return 1500 * this.animScale();
+  }
+
+  /**
+   * Throw two 3D dice across the board: they fly in, tumble and bounce, then land showing the
+   * rolled faces, and the total pops up. The small tray dice show the result afterwards.
+   */
   private animateDice(d: [number, number]) {
-    const box = $('#dice');
-    box.classList.remove('idle');
-    box.classList.remove('rolling');
-    void box.offsetWidth;
-    box.classList.add('rolling');
-    let n = 0;
-    const tick = () => {
-      if (n++ < 6) {
-        this.renderDice([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
-        setTimeout(tick, 60 * this.animScale());
-      } else {
-        this.renderDice(d);
-        box.classList.remove('rolling');
-        if (d[0] + d[1] === 7) this.toast('Seven! The robber strikes.', 'warn');
-      }
+    const wrap = document.getElementById('boardwrap');
+    if (!wrap) return;
+    this.waitUntil = Date.now() + this.throwMs() + 250;
+    wrap.querySelector('.dice-throw')?.remove();
+    const pips = (n: number) => {
+      const pos: Record<number, [number, number][]> = {
+        1: [[50, 50]],
+        2: [[28, 28], [72, 72]],
+        3: [[25, 25], [50, 50], [75, 75]],
+        4: [[28, 28], [72, 28], [28, 72], [72, 72]],
+        5: [[27, 27], [73, 27], [50, 50], [27, 73], [73, 73]],
+        6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
+      };
+      return `<svg viewBox="0 0 100 100">${pos[n].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9"/>`).join('')}</svg>`;
     };
-    tick();
+    // face layout: front 1, top 2, right 3, left 4, bottom 5, back 6 (opposites add to 7)
+    const faces = [
+      ['front', 1],
+      ['top', 2],
+      ['right', 3],
+      ['left', 4],
+      ['bottom', 5],
+      ['back', 6],
+    ] as const;
+    const show: Record<number, [number, number]> = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
+    const layer = h(`<div class="dice-throw"><div class="throw-sum"></div></div>`);
+    wrap.appendChild(layer);
+    const W = wrap.clientWidth;
+    const H = wrap.clientHeight;
+    const size = Math.max(46, Math.min(84, Math.min(W, H) * 0.09));
+    const T = this.throwMs();
+    d.forEach((value, i) => {
+      const die = h(`<div class="tdie ${i ? 'red' : ''}" style="--s:${size}px"><div class="cube">${faces
+        .map(([f, n]) => `<div class="face ${f}">${pips(n)}</div>`)
+        .join('')}</div></div>`);
+      layer.appendChild(die);
+      const x0 = -size * 1.5;
+      const y0 = H * (0.75 + i * 0.08);
+      const x1 = W * (0.43 + i * 0.12) - size / 2;
+      const y1 = H * (0.46 + (i ? 0.04 : -0.03)) - size / 2;
+      die.animate(
+        [
+          { transform: `translate(${x0}px, ${y0}px)`, easing: 'cubic-bezier(.2,.6,.4,1)' },
+          { transform: `translate(${x1 - W * 0.12}px, ${y1 - H * 0.22}px)`, offset: 0.35, easing: 'cubic-bezier(.5,0,.8,.6)' },
+          { transform: `translate(${x1 - W * 0.04}px, ${y1}px)`, offset: 0.6, easing: 'cubic-bezier(.2,.6,.4,1)' },
+          { transform: `translate(${x1 - W * 0.015}px, ${y1 - H * 0.06}px)`, offset: 0.75, easing: 'cubic-bezier(.5,0,.8,.6)' },
+          { transform: `translate(${x1}px, ${y1}px)`, offset: 0.88 },
+          { transform: `translate(${x1}px, ${y1}px)` },
+        ],
+        { duration: T, fill: 'forwards' },
+      );
+      const [rx, ry] = show[value];
+      const spinX = 360 * (2 + i);
+      const spinY = 360 * (3 - i);
+      die.querySelector<HTMLElement>('.cube')!.animate(
+        [
+          { transform: `rotateX(${20 + i * 40}deg) rotateY(${-30 + i * 25}deg) rotateZ(0deg)` },
+          { transform: `rotateX(${rx + spinX * 0.6}deg) rotateY(${ry + spinY * 0.6}deg) rotateZ(${i ? -40 : 40}deg)`, offset: 0.6 },
+          { transform: `rotateX(${rx + spinX}deg) rotateY(${ry + spinY}deg) rotateZ(${i ? -8 : 6}deg)`, offset: 0.88 },
+          { transform: `rotateX(${rx + spinX}deg) rotateY(${ry + spinY}deg) rotateZ(${i ? -8 : 6}deg)` },
+        ],
+        { duration: T, fill: 'forwards', easing: 'cubic-bezier(.25,.6,.35,1)' },
+      );
+    });
+    const sum = d[0] + d[1];
+    const bubble = layer.querySelector<HTMLElement>('.throw-sum')!;
+    bubble.textContent = String(sum);
+    bubble.classList.toggle('seven', sum === 7);
+    bubble.style.left = `${W * 0.5}px`;
+    bubble.style.top = `${H * 0.46 - size * 1.25}px`;
+    setTimeout(() => {
+      bubble.classList.add('pop');
+      this.renderDice(d);
+      if (sum === 7) this.toast('Seven! The robber strikes.', 'warn');
+    }, T * 0.88);
+    // fade the thrown dice away after a pause; the tray keeps the result
+    setTimeout(() => layer.classList.add('fade'), T + 900 * this.animScale());
+    setTimeout(() => layer.remove(), T + 1500 * this.animScale());
   }
 
   private panelPoint(pid: number): { x: number; y: number } {
@@ -1560,7 +1727,9 @@ export class App {
       .join('');
     const m = this.openModal(`<h3>${w.id === this.human ? 'Victory! 🎉' : `${esc(w.name)} wins`}</h3>
       <p class="muted">Game finished on turn ${st.turn} (${Math.ceil(st.turn / st.players.length)} rounds).</p>${rows}
-      <div class="modal-actions"><button class="ghost" id="view">View board</button><button class="primary" id="again">New game</button></div>`);
+      <p class="small">Your record: <b>${this.career.gamesWon}</b> won of <b>${this.career.gamesFinished}</b> played · current streak ${this.career.currentStreak}</p>
+      <div class="modal-actions"><button class="ghost" id="view">View board</button><button class="ghost" id="gstats">Statistics</button><button class="primary" id="again">New game</button></div>`);
+    $('#gstats', m).addEventListener('click', () => this.openStats('game'));
     $('#again', m).addEventListener('click', () => {
       this.closeModal();
       this.setup.seed = randomSeed();

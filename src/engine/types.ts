@@ -150,6 +150,17 @@ export type GameEvent =
   | { type: 'discard'; player: number; count: number }
   | { type: 'win'; player: number };
 
+/** Per-game statistics (dice, robber, production). Saved with the game. */
+export interface GameStats {
+  rolls: number[]; // index = dice sum (2..12)
+  rollsBy: number[][]; // [player][sum]
+  produced: number[]; // cards received from production, per player
+  blocked: number[]; // cards a player did not receive because the robber sat on the hex
+  robberMoves: { by: number; hex: number; turn: number; knight: boolean }[];
+  steals: number[][]; // [thief][victim]
+  discarded: number[]; // cards lost to 7s
+}
+
 export interface GameState {
   players: Player[];
   buildings: Record<number, Building>; // vertex id -> building
@@ -177,6 +188,9 @@ export interface GameState {
   estimates: HandEstimate[]; // public card-counting estimate per player
   vpToWin: number;
   tradesThisTurn: number;
+  stats?: GameStats;
+  gameId?: string; // unique id set by the app (used to record each finished game once)
+  robberByKnight?: boolean;
 }
 
 export type Action =

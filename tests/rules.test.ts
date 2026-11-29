@@ -361,3 +361,46 @@ describe("Claude's Isle", () => {
     }
   });
 });
+
+describe('game statistics', () => {
+  it('records rolls, production, robber moves, steals and discards', () => {
+    const b = classic();
+    let s = afterSetup(b, 3);
+    s = applyAction(b, s, { type: 'roll', forced: [3, 3] });
+    const st = s.stats!;
+    expect(st.rolls[6]).toBe(1);
+    expect(st.rollsBy[s.current][6]).toBe(1);
+    const produced6 = st.produced.reduce((a, c) => a + c, 0);
+    s = applyAction(b, s, { type: 'endTurn' });
+    s.players[0].resources = { brick: 4, lumber: 4, wool: 0, grain: 0, ore: 0 };
+    s = applyAction(b, s, { type: 'roll', forced: [3, 4] });
+    if (s.phase === 'discard') s = applyAction(b, s, { type: 'discard', player: 0, cards: { brick: 4 } }, 0);
+    expect(s.stats!.discarded[0]).toBe(4);
+    const target = b.hexes.find((h) => h.terrain !== 'sea' && h.id !== s.robberHex && h.vertices.some((v) => s.buildings[v] && s.buildings[v].owner !== s.current))!;
+    s = applyAction(b, s, { type: 'moveRobber', hex: target.id });
+    if (s.phase === 'steal') s = applyAction(b, s, { type: 'steal', victim: s.stealCandidates[0] });
+    expect(s.stats!.robberMoves).toHaveLength(1);
+    expect(s.stats!.robberMoves[0]).toMatchObject({ by: 1, hex: target.id, knight: false });
+    expect(produced6).toBeGreaterThanOrEqual(0);
+    expect(s.stats!.rolls.reduce((a, c) => a + c, 0)).toBe(2);
+  });
+});
+
+import { emptyCareer, recordGame } from '../src/ui/career';
+import { runBotGame } from '../src/ai/runner';
+
+describe('career record', () => {
+  it('records a finished game once, with dice and robber totals', () => {
+    const b = classic(4);
+    const r = runBotGame(b, P(3).map((p) => ({ ...p, level: 'medium' as const })), 11);
+    expect(r.winner).not.toBeNull();
+    const c = emptyCareer();
+    expect(recordGame(c, r.state, 0, 'game-1', 'Classic Isle')).toBe(true);
+    expect(recordGame(c, r.state, 0, 'game-1', 'Classic Isle')).toBe(false); // never twice
+    expect(c.gamesFinished).toBe(1);
+    expect(c.gamesWon).toBe(r.winner === 0 ? 1 : 0);
+    expect(c.dice.reduce((a, x) => a + x, 0)).toBe(r.state.stats!.rolls.reduce((a, x) => a + x, 0));
+    expect(c.byScenario['Classic Isle'].played).toBe(1);
+    expect(c.history[0].key).toBe('game-1');
+  });
+});

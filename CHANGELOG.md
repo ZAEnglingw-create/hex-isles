@@ -1,6 +1,13 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver6
+- **Thrown 3D dice:** every roll is now a real throw. Two dice fly across the board, tumble and bounce, land on the rolled faces, and the total pops up. Cards fly to players only after the dice land, and the computer players wait for the throw to finish.
+- **Statistics** (**Stats** button):
+  - *This game:* dice-roll chart against the expected odds, sevens per player, cards received from production, and robber statistics. The robber figures cover moves per player (including by Knight), cards stolen from each player, production blocked by the robber, the most-targeted hexes and a who-stole-from-whom table.
+  - *My record:* games played, won and started; win rate; current and best streak; fastest win; average VP; results by map and by hardest opponent; all your dice rolls combined; your robber totals; and your recent games.
+- **Statistics saved in a folder:** **Link a stats folder…** (start screen or the Stats window) saves your record to `.hexisles\stats.json` inside a folder you choose, read back every time you open the game. A copy is also kept in the browser. If Chrome asks again in a new session, click **Reconnect folder**, or choose "Allow on every visit".
+
 ## Ver5
 - **Claude's Isle:** a new 23-hex map designed and playtested by AI. It was chosen from 300 generated islands after more than 5,000 simulated games for the fairest turn order and equally strong strategies. Wood-rich, brick-scarce, 10 harbors, 3–4 players. See docs/claudes-isle.md.
 - **All tiles redrawn as scenes**, each with a signature object:

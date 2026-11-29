@@ -11,6 +11,7 @@ import {
   type Board,
   type DevCardType,
   type GameState,
+  type GameStats,
   type Player,
   type PlayerConfig,
   type Resource,
@@ -78,6 +79,7 @@ export function createGame(board: Board, configs: PlayerConfig[], opts: GameOpti
     estimates: players.map(() => emptyCounts()),
     vpToWin: opts.vpToWin ?? board.vpToWin,
     tradesThisTurn: 0,
+    stats: emptyStats(players.length),
   };
 }
 
@@ -335,7 +337,34 @@ function checkWin(s: GameState) {
   }
 }
 
+export function emptyStats(n: number): GameStats {
+  return {
+    rolls: Array(13).fill(0),
+    rollsBy: Array.from({ length: n }, () => Array(13).fill(0)),
+    produced: Array(n).fill(0),
+    blocked: Array(n).fill(0),
+    robberMoves: [],
+    steals: Array.from({ length: n }, () => Array(n).fill(0)),
+    discarded: Array(n).fill(0),
+  };
+}
+
+/** Statistics for a game (older saves without statistics get an empty record). */
+export function statsOf(s: GameState): GameStats {
+  if (!s.stats) s.stats = emptyStats(s.players.length);
+  return s.stats;
+}
+
 function produce(board: Board, s: GameState, roll: number) {
+  const st = statsOf(s);
+  // production blocked by the robber
+  const rh = board.hexes[s.robberHex];
+  if (rh && rh.number === roll && TERRAIN_RESOURCE[rh.terrain]) {
+    for (const v of rh.vertices) {
+      const b = s.buildings[v];
+      if (b) st.blocked[b.owner] += b.type === 'city' ? 2 : 1;
+    }
+  }
   const owed: Record<Resource, Map<number, number>> = {
     brick: new Map(),
     lumber: new Map(),
@@ -365,6 +394,7 @@ function produce(board: Board, s: GameState, roll: number) {
         const [pid] = [...m.keys()];
         const amt = s.bank[r];
         gain(s, pid, r, amt);
+        statsOf(s).produced[pid] += amt;
         if (amt > 0) s.events.push({ type: 'produce', player: pid, resource: r, amount: amt, hex: hexOf[r][0] });
         parts.push(`bank short of ${r}: ${s.players[pid].name} gets ${amt}`);
       } else {
@@ -374,6 +404,7 @@ function produce(board: Board, s: GameState, roll: number) {
     }
     for (const [pid, amt] of m) {
       gain(s, pid, r, amt);
+      statsOf(s).produced[pid] += amt;
       const hex = hexOf[r].find((h) => board.hexes[h].vertices.some((v) => s.buildings[v]?.owner === pid)) ?? hexOf[r][0];
       s.events.push({ type: 'produce', player: pid, resource: r, amount: amt, hex });
     }
@@ -413,6 +444,7 @@ function doSteal(s: GameState, victim: number) {
     k -= p.resources[r];
   }
   transfer(s, victim, s.current, res, 1, false);
+  statsOf(s).steals[s.current][victim]++;
   s.events.push({ type: 'steal', thief: s.current, victim, resource: res });
   log(s, `${s.players[s.current].name} steals a card from ${p.name}.`, 'robber');
 }
@@ -494,6 +526,8 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       s.dice = [d1, d2];
       s.hasRolled = true;
       const sum = d1 + d2;
+      statsOf(s).rolls[sum]++;
+      statsOf(s).rollsBy[pid][sum]++;
       s.events.push({ type: 'roll', dice: [d1, d2] });
       log(s, `${me.name} rolls ${sum}.`, 'roll');
       if (sum === 7) {
@@ -519,6 +553,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       const p = s.players[action.player];
       for (const r of RESOURCES) assert((action.cards[r] ?? 0) <= p.resources[r] && (action.cards[r] ?? 0) >= 0, 'Not enough cards');
       pay(s, action.player, action.cards);
+      statsOf(s).discarded[action.player] += need;
       delete s.pendingDiscards[action.player];
       s.events.push({ type: 'discard', player: action.player, count: need });
       log(s, `${p.name} discards ${fmt(action.cards)}.`, 'robber', action.player);
@@ -529,6 +564,8 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       assert(s.phase === 'robber', 'Cannot move the robber now');
       assert(legalRobberHexes(board, s).includes(action.hex), 'Illegal robber hex');
       s.robberHex = action.hex;
+      statsOf(s).robberMoves.push({ by: pid, hex: action.hex, turn: s.turn, knight: !!s.robberByKnight });
+      s.robberByKnight = false;
       s.events.push({ type: 'robber', hex: action.hex });
       log(s, `${me.name} moves the robber.`, 'robber');
       finishRobberMove(board, s);
@@ -618,6 +655,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       const returnPhase = s.phase; // 'roll' or 'main'
       if (action.type === 'playKnight') {
         me.knightsPlayed++;
+        s.robberByKnight = true;
         log(s, `${me.name} plays a Knight.`, 'dev');
         updateLargestArmy(s, pid);
         beginRobber(board, s, returnPhase);
