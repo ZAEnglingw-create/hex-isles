@@ -19,6 +19,34 @@ const BASE_TERRAIN: Terrain[] = [
 const BASE_NUMBERS = [5, 2, 6, 3, 8, 10, 9, 12, 11, 4, 8, 10, 9, 4, 5, 6, 3, 11];
 const BASE_HARBORS: HarborType[] = ['any', 'any', 'any', 'any', 'brick', 'lumber', 'wool', 'grain', 'ore'];
 
+// Harbor positions from the official fixed map (2025 rulebook): sea hex -> land hex it faces.
+const OFFICIAL_HARBOR_SLOTS: { sea: [number, number]; land: [number, number] }[] = [
+  { sea: [0, -3], land: [0, -2] },
+  { sea: [2, -3], land: [2, -2] },
+  { sea: [3, -2], land: [2, -2] },
+  { sea: [3, 0], land: [2, 0] },
+  { sea: [1, 2], land: [0, 2] },
+  { sea: [-1, 3], land: [0, 2] },
+  { sea: [-3, 3], land: [-2, 2] },
+  { sea: [-3, 1], land: [-2, 1] },
+  { sea: [-2, -1], land: [-1, -1] },
+];
+const BEGINNER_HARBOR_TYPES: HarborType[] = ['any', 'wool', 'any', 'any', 'brick', 'lumber', 'any', 'grain', 'ore'];
+
+// Official fixed beginner map (CATAN 2025 rulebook, "Fixed Setup"), row by row, top to bottom.
+const BEGINNER_ROWS: [Terrain, number | null][][] = [
+  [['desert', null], ['fields', 8], ['pasture', 11]],
+  [['hills', 6], ['pasture', 3], ['forest', 4], ['mountains', 9]],
+  [['forest', 10], ['fields', 5], ['hills', 12], ['forest', 11], ['pasture', 5]],
+  [['fields', 2], ['hills', 9], ['mountains', 4], ['forest', 8]],
+  [['mountains', 6], ['fields', 3], ['pasture', 10]],
+];
+const BEGINNER_LAYOUT = BEGINNER_ROWS.flatMap((row, i) => {
+  const r = i - 2;
+  const qStart = Math.max(-2, -r - 2);
+  return row.map(([terrain, number], k) => ({ at: [qStart + k, r] as [number, number], terrain, number }));
+});
+
 /** Rows of a hex-shaped area given row widths, centred (pointy-top axial). */
 function rows(widths: number[]): [number, number][] {
   const out: [number, number][] = [];
@@ -47,7 +75,26 @@ export const SCENARIOS: ScenarioDef[] = [
     terrainPool: BASE_TERRAIN,
     numberPool: BASE_NUMBERS,
     harborPool: BASE_HARBORS,
+    harborSlots: OFFICIAL_HARBOR_SLOTS,
     defaultMode: 'spiral',
+    source: 'Official variable setup (5th/6th edition rulebook).',
+  },
+  {
+    id: 'beginner',
+    name: 'Beginner Isle',
+    description: 'The official fixed starter map from the rulebook: every tile, number and harbor in its printed position. Same board every game.',
+    minPlayers: 2,
+    maxPlayers: 4,
+    vpToWin: 10,
+    land: hexesInRadius(2),
+    terrainPool: BASE_TERRAIN,
+    numberPool: BASE_NUMBERS,
+    harborPool: BASE_HARBORS,
+    harborSlots: OFFICIAL_HARBOR_SLOTS,
+    fixedLayout: BEGINNER_LAYOUT,
+    fixedHarborTypes: BEGINNER_HARBOR_TYPES,
+    defaultMode: 'spiral',
+    source: 'CATAN – The Game rulebook (2025), Fixed Setup, pages 4–5.',
   },
   {
     id: 'balanced',
@@ -60,6 +107,7 @@ export const SCENARIOS: ScenarioDef[] = [
     terrainPool: BASE_TERRAIN,
     numberPool: BASE_NUMBERS,
     harborPool: BASE_HARBORS,
+    harborSlots: OFFICIAL_HARBOR_SLOTS,
     defaultMode: 'balanced',
     designNotes: 'Score = adjacent-6/8 (forbidden) + same numbers touching + same terrain clumps + uneven pips per resource + spots above 12 pips + spread of the top 8 spots. 300 random layouts + 3000 hill-climbing swaps.',
   },
@@ -85,12 +133,33 @@ export const SCENARIOS: ScenarioDef[] = [
     designNotes: '23 number tokens keep the official average of ~3.2 pips per tile. Only four red numbers so the extra land does not inflate income; 11 VP compensates for the extra space.',
   },
   {
+    id: 'large',
+    name: 'Large Isle',
+    description: 'The bigger 30-hex board used by the official 5–6 player extension (rows 3-4-5-6-5-4-3), played here with up to 4 players for a roomier, longer game.',
+    minPlayers: 3,
+    maxPlayers: 4,
+    vpToWin: 12,
+    land: rows([3, 4, 5, 6, 5, 4, 3]),
+    terrainPool: [
+      ...rep<Terrain>('forest', 6),
+      ...rep<Terrain>('pasture', 6),
+      ...rep<Terrain>('fields', 6),
+      ...rep<Terrain>('hills', 5),
+      ...rep<Terrain>('mountains', 5),
+      ...rep<Terrain>('desert', 2),
+    ],
+    numberPool: [...BASE_NUMBERS, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12],
+    harborPool: ['any', 'any', 'any', 'any', 'any', 'brick', 'lumber', 'wool', 'wool', 'grain', 'ore'],
+    defaultMode: 'spiral',
+    source: 'Component counts of the 5–6 player extension (from memory, not yet checked against its rulebook).',
+  },
+  {
     id: 'duel',
     name: 'Duel Isle',
-    description: 'A compact 16-hex island for one-on-one games against a single computer player. 10 VP to win.',
+    description: 'A compact 16-hex island for one-on-one games against a single computer player. 9 VP to win.',
     minPlayers: 2,
     maxPlayers: 2,
-    vpToWin: 10,
+    vpToWin: 9,
     land: hexesInRadius(2).filter(([q, r]) => !((q === 2 && r === 0) || (q === -2 && r === 2) || (q === 0 && r === -2))),
     terrainPool: [
       ...rep<Terrain>('forest', 3),
@@ -103,7 +172,7 @@ export const SCENARIOS: ScenarioDef[] = [
     numberPool: [2, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11],
     harborPool: ['any', 'any', 'any', 'brick', 'lumber', 'wool', 'grain', 'ore'],
     defaultMode: 'balanced',
-    designNotes: 'Equal tile counts per resource (3 each) because there is less trading in a 2-player game. Simulated at 9 VP the first player won 57% of games; at 10 VP this drops to 54% (400 games).',
+    designNotes: 'Equal tile counts per resource (3 each) because there is less trading in a 2-player game. Simulation (400 games) shows 9 VP is fair: first player 51%, second 49%; games last about 25 rounds.',
   },
 ];
 

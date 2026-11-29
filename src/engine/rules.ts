@@ -20,7 +20,11 @@ import {
 export interface GameOptions {
   seed: number;
   firstPlayer?: number; // default random
+  vpToWin?: number; // overrides the scenario's target
+  pieces?: { roads: number; settlements: number; cities: number }; // default 15 / 5 / 4
 }
+
+export const STANDARD_PIECES = { roads: 15, settlements: 5, cities: 4 };
 
 export function createGame(board: Board, configs: PlayerConfig[], opts: GameOptions): GameState {
   const rng = new Rng(opts.seed);
@@ -41,9 +45,9 @@ export function createGame(board: Board, configs: PlayerConfig[], opts: GameOpti
     resources: emptyCounts(),
     devCards: [],
     knightsPlayed: 0,
-    roadsLeft: 15,
-    settlementsLeft: 5,
-    citiesLeft: 4,
+    roadsLeft: (opts.pieces ?? STANDARD_PIECES).roads,
+    settlementsLeft: (opts.pieces ?? STANDARD_PIECES).settlements,
+    citiesLeft: (opts.pieces ?? STANDARD_PIECES).cities,
     playedDevThisTurn: false,
     longestRoad: 0,
   }));
@@ -69,10 +73,10 @@ export function createGame(board: Board, configs: PlayerConfig[], opts: GameOpti
     stealCandidates: [],
     winner: null,
     rng: rng.state,
-    log: [{ turn: 0, player: null, text: `New game on ${board.scenarioName}. ${players[first].name} places first.`, kind: 'system' }],
+    log: [{ turn: 0, player: null, text: `New game on ${board.scenarioName}, first to ${opts.vpToWin ?? board.vpToWin} VP. ${players[first].name} places first.`, kind: 'system' }],
     events: [],
     estimates: players.map(() => emptyCounts()),
-    vpToWin: board.vpToWin,
+    vpToWin: opts.vpToWin ?? board.vpToWin,
     tradesThisTurn: 0,
   };
 }

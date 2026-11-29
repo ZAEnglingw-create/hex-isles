@@ -19,6 +19,20 @@ export interface ScenarioDef {
   harborPool: HarborType[];
   defaultMode: NumberMode;
   designNotes?: string;
+  /** Fixed tile + number layout (official beginner map). Overrides the pools. */
+  fixedLayout?: { at: [number, number]; terrain: Terrain; number: number | null }[];
+  /** Official harbor positions (sea hex, land hex it faces). */
+  harborSlots?: { sea: [number, number]; land: [number, number] }[];
+  /** Harbor types for the slots when the layout is fixed. */
+  fixedHarborTypes?: HarborType[];
+  source?: string; // where the layout comes from
+}
+
+export type HarborMode = 'official' | 'coast';
+export type DesertMode = 'random' | 'center';
+export interface MapOptions {
+  harbors?: HarborMode; // official positions with shuffled types, or anywhere on the coast
+  desert?: DesertMode;
 }
 
 const RED = (n: number | null) => n === 6 || n === 8;
@@ -150,9 +164,29 @@ export function evaluateLayout(def: ScenarioDef, layout: Layout, nbrs = neighbor
   return { score, resourcePips: pips, bestSpot, topSpotSpread, sameNumberAdjacent, sameTerrainAdjacent, redAdjacent };
 }
 
-function randomLayout(def: ScenarioDef, rng: Rng, mode: NumberMode, nbrs: number[][]): Layout {
+function centerIndex(land: [number, number][]): number {
+  const cx = land.reduce((s, [q, r]) => s + hexToPixel(q, r)[0], 0) / land.length;
+  const cy = land.reduce((s, [q, r]) => s + hexToPixel(q, r)[1], 0) / land.length;
+  let best = 0;
+  let bd = Infinity;
+  land.forEach(([q, r], i) => {
+    const [x, y] = hexToPixel(q, r);
+    const d = Math.hypot(x - cx, y - cy);
+    if (d < bd) {
+      bd = d;
+      best = i;
+    }
+  });
+  return best;
+}
+
+function randomLayout(def: ScenarioDef, rng: Rng, mode: NumberMode, nbrs: number[][], desertAt: number | null = null): Layout {
   for (let attempt = 0; attempt < 500; attempt++) {
     const terrain = rng.shuffle([...def.terrainPool]);
+    if (desertAt !== null) {
+      const d = terrain.indexOf('desert');
+      if (d >= 0) [terrain[d], terrain[desertAt]] = [terrain[desertAt], terrain[d]];
+    }
     const numbers: (number | null)[] = terrain.map(() => null);
     // The official A..R spiral sequence is tuned for the 19-hex island; if it keeps producing
     // adjacent 6/8 (other shapes), fall back to a shuffled sequence along the spiral.
@@ -170,12 +204,12 @@ function randomLayout(def: ScenarioDef, rng: Rng, mode: NumberMode, nbrs: number
   throw new Error('Could not place numbers without adjacent 6/8');
 }
 
-function balancedLayout(def: ScenarioDef, rng: Rng, nbrs: number[][]): Layout {
+function balancedLayout(def: ScenarioDef, rng: Rng, nbrs: number[][], desertAt: number | null = null): Layout {
   const vgroups = landVertexGroups(def.land);
-  let best = randomLayout(def, rng, 'random', nbrs);
+  let best = randomLayout(def, rng, 'random', nbrs, desertAt);
   let bestScore = evaluateLayout(def, best, nbrs, vgroups).score;
   for (let i = 0; i < 300; i++) {
-    const cand = randomLayout(def, rng, 'random', nbrs);
+    const cand = randomLayout(def, rng, 'random', nbrs, desertAt);
     const s = evaluateLayout(def, cand, nbrs, vgroups).score;
     if (s < bestScore) {
       best = cand;
@@ -193,6 +227,7 @@ function balancedLayout(def: ScenarioDef, rng: Rng, nbrs: number[][]): Layout {
       [cand.numbers[a], cand.numbers[b]] = [cand.numbers[b], cand.numbers[a]];
     } else {
       // swap terrain + number together keeps desert numberless
+      if (desertAt !== null && (a === desertAt || b === desertAt)) continue;
       [cand.terrain[a], cand.terrain[b]] = [cand.terrain[b], cand.terrain[a]];
       if (cand.terrain[a] === 'desert' || cand.terrain[b] === 'desert') {
         [cand.numbers[a], cand.numbers[b]] = [cand.numbers[b], cand.numbers[a]];
@@ -208,7 +243,11 @@ function balancedLayout(def: ScenarioDef, rng: Rng, nbrs: number[][]): Layout {
 }
 
 /** Choose harbor locations evenly spaced around the coastline. */
-function placeHarbors(def: ScenarioDef, rng: Rng): HarborSpec[] {
+function placeHarbors(def: ScenarioDef, rng: Rng, mode: HarborMode = 'official'): HarborSpec[] {
+  if (def.harborSlots && mode === 'official') {
+    const types = def.fixedHarborTypes && def.fixedLayout ? [...def.fixedHarborTypes] : rng.shuffle([...def.harborPool]);
+    return def.harborSlots.map((slot, i) => ({ sea: slot.sea, land: slot.land, type: types[i] }));
+  }
   const landSet = new Set(def.land.map(([q, r]) => axialKey(q, r)));
   const cx = def.land.reduce((s, [q, r]) => s + hexToPixel(q, r)[0], 0) / def.land.length;
   const cy = def.land.reduce((s, [q, r]) => s + hexToPixel(q, r)[1], 0) / def.land.length;
@@ -257,11 +296,21 @@ export interface GeneratedMap {
   report: BalanceReport;
 }
 
-export function generateMap(def: ScenarioDef, seed: number, mode: NumberMode = def.defaultMode): GeneratedMap {
+export function generateMap(def: ScenarioDef, seed: number, mode: NumberMode = def.defaultMode, opts: MapOptions = {}): GeneratedMap {
   const rng = new Rng(seed);
   const nbrs = neighborsIndex(def.land);
-  const layout = mode === 'balanced' ? balancedLayout(def, rng, nbrs) : randomLayout(def, rng, mode, nbrs);
-  const harbors = placeHarbors(def, rng);
+  let layout: Layout;
+  if (def.fixedLayout) {
+    const at = new Map(def.fixedLayout.map((f) => [axialKey(...f.at), f]));
+    layout = {
+      terrain: def.land.map(([q, r]) => at.get(axialKey(q, r))!.terrain),
+      numbers: def.land.map(([q, r]) => at.get(axialKey(q, r))!.number),
+    };
+  } else {
+    const desertAt = opts.desert === 'center' ? centerIndex(def.land) : null;
+    layout = mode === 'balanced' ? balancedLayout(def, rng, nbrs, desertAt) : randomLayout(def, rng, mode, nbrs, desertAt);
+  }
+  const harbors = placeHarbors(def, rng, def.fixedLayout ? 'official' : opts.harbors ?? 'official');
   const hexes: HexSpec[] = def.land.map(([q, r], i) => ({ q, r, terrain: layout.terrain[i], number: layout.numbers[i] }));
   for (const [q, r] of seaRing(def.land)) hexes.push({ q, r, terrain: 'sea', number: null });
   const spec: MapSpec = { scenarioId: def.id, scenarioName: def.name, vpToWin: def.vpToWin, hexes, harbors };

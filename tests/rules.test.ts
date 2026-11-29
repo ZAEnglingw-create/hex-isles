@@ -303,3 +303,43 @@ describe('legal move helpers', () => {
     expect(Object.values(PIPS).reduce((a, b) => a + b, 0)).toBe(30); // 36 minus six ways to roll 7
   });
 });
+
+describe('board variations', () => {
+  it('beginner map matches the official component counts and fixed harbors', () => {
+    const b = generateMap(getScenario('beginner'), 1).board;
+    const b2 = generateMap(getScenario('beginner'), 999).board;
+    const land = b.hexes.filter((h) => h.terrain !== 'sea');
+    expect(land).toHaveLength(19);
+    expect(land.map((h) => h.number).filter(Boolean).sort((a, c) => a! - c!)).toEqual([2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12]);
+    // identical on every seed
+    expect(b2.hexes.map((h) => [h.terrain, h.number])).toEqual(b.hexes.map((h) => [h.terrain, h.number]));
+    expect(b2.harbors).toEqual(b.harbors);
+    expect(b.harbors.filter((h) => h.type === 'any')).toHaveLength(4);
+    expect(b.hexes[b.robberStart].terrain).toBe('desert');
+    for (const h of land) if (h.number === 6 || h.number === 8) for (const n of h.neighbors) expect([6, 8]).not.toContain(b.hexes[n].number);
+  });
+
+  it('desert-in-centre option puts the desert in the middle', () => {
+    for (const mode of ['spiral', 'random', 'balanced'] as const) {
+      const b = generateMap(getScenario('classic'), 5, mode, { desert: 'center' }).board;
+      const d = b.hexes.find((h) => h.terrain === 'desert')!;
+      expect([d.q, d.r]).toEqual([0, 0]);
+    }
+  });
+
+  it('large board has 30 land hexes, 28 numbers and 11 harbors', () => {
+    const b = generateMap(getScenario('large'), 3).board;
+    expect(b.hexes.filter((h) => h.terrain !== 'sea')).toHaveLength(30);
+    expect(b.hexes.filter((h) => h.number)).toHaveLength(28);
+    expect(b.harbors).toHaveLength(11);
+  });
+
+  it('extended pieces and a custom VP target are respected', () => {
+    const b = classic();
+    const s = createGame(b, P(3), { seed: 1, vpToWin: 14, pieces: { roads: 20, settlements: 7, cities: 6 } });
+    expect(s.vpToWin).toBe(14);
+    expect(s.players[0].settlementsLeft).toBe(7);
+    expect(s.players[0].citiesLeft).toBe(6);
+    expect(s.players[0].roadsLeft).toBe(20);
+  });
+});

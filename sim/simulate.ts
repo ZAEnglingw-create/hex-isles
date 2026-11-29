@@ -15,19 +15,24 @@ const def = getScenario(scenario);
 const wins: Record<string, number> = {};
 const plays: Record<string, number> = {};
 const seatWins: number[] = Array(seats.length).fill(0);
-let turns = 0, finished = 0, errors = 0;
+let turns = 0, finished = 0, errors = 0, margin = 0, stalls = 0;
 for (let g = offset; g < offset + games; g++) {
   const { board } = generateMap(def, 1000 + g, mode);
+  if (process.env.VP) board.vpToWin = Number(process.env.VP);
   // rotate who sits where so first-player advantage is averaged out
   const rot = seats.map((_, i) => seats[(i + g) % seats.length]);
   const configs: PlayerConfig[] = rot.map((s, i) => {
     const [level, personality] = s.split(':') as [AILevel, Personality?];
     return { name: `${s}#${i}`, color: 'x', isAI: true, level, personality: personality ?? 'balanced' };
   });
-  const r = runBotGame(board, configs, 5000 + g);
+  const pc = process.env.PIECES?.split(',').map(Number);
+  const r = runBotGame(board, configs, 5000 + g, 400, pc ? { pieces: { roads: pc[0], settlements: pc[1], cities: pc[2] } } : {});
   errors += r.errors.length;
   for (const s of rot) plays[s] = (plays[s] ?? 0) + 1;
+  if (r.winner === null) stalls++;
   if (r.winner !== null) {
+    const others = r.vp.filter((_, i) => i !== r.winner);
+    margin += r.vp[r.winner] - Math.max(...others);
     finished++;
     turns += r.turns;
     wins[rot[r.winner]] = (wins[rot[r.winner]] ?? 0) + 1;
@@ -36,11 +41,11 @@ for (let g = offset; g < offset + games; g++) {
   }
 }
 function firstOf(r: ReturnType<typeof runBotGame>): number {
-  const m = /^(.*) places first/.exec(r.state.log[0].text);
+  const m = /\. ([^.]+) places first/.exec(r.state.log[0].text);
   return Math.max(0, r.state.players.findIndex((p) => m && p.name === m[1]));
 }
 console.log(`Scenario ${def.name} (${mode ?? def.defaultMode}), ${games} games, seats: ${seats.join(' vs ')}`);
 for (const s of Object.keys(plays)) console.log(`  ${s.padEnd(18)} win rate ${((100 * (wins[s] ?? 0)) / plays[s]).toFixed(1)}%  (${wins[s] ?? 0}/${plays[s]})`);
-console.log(`  JSON ${JSON.stringify({ wins, plays, turns, finished, seatWins })}`);
+console.log(`  JSON ${JSON.stringify({ wins, plays, turns, finished, seatWins, margin, stalls })}`);
 console.log(`  finished ${finished}/${games}, avg turns ${(turns / Math.max(1, finished)).toFixed(1)} (${(turns / Math.max(1, finished) / seats.length).toFixed(1)} rounds), engine errors ${errors}`);
 console.log(`  wins by seat order (1st..): ${seatWins.map((w) => ((100 * w) / Math.max(1, finished)).toFixed(1) + '%').join(' ')}`);

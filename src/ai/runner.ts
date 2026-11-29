@@ -1,7 +1,7 @@
 // Headless game loop used by the simulator and tests: all seats are computer players.
 import { applyAction, totalVP } from '../engine/rules';
 import type { Board, GameState, PlayerConfig } from '../engine/types';
-import { createGame } from '../engine/rules';
+import { createGame, type GameOptions } from '../engine/rules';
 import { botAcceptsTrade, botDiscard, botMove, newMemory, type BotMemory } from './bot';
 import { searchMove } from './montecarlo';
 
@@ -14,8 +14,8 @@ export interface SimResult {
   state: GameState;
 }
 
-export function runBotGame(board: Board, configs: PlayerConfig[], seed: number, maxTurns = 400): SimResult {
-  let state = createGame(board, configs, { seed });
+export function runBotGame(board: Board, configs: PlayerConfig[], seed: number, maxTurns = 400, opts: Partial<GameOptions> = {}): SimResult {
+  let state = createGame(board, configs, { seed, ...opts });
   const mems: BotMemory[] = configs.map((_, i) => newMemory(seed * 31 + i));
   const errors: string[] = [];
   let actions = 0;

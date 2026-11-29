@@ -7,15 +7,16 @@ pirate) are the next milestone.
 
 ## Playing
 
-**Easiest:** double-click `HexIsles.html`. It is a single self-contained file that runs
-offline in any modern browser (Chrome, Edge, Firefox).
+**Easiest:** double-click the newest `releases/HexIsles.VerN.html`. It is a single
+self-contained file that runs offline in any modern browser (Chrome, Edge, Firefox). Every
+version is kept; see `CHANGELOG.md`.
 
 **From source** (needs Node.js 18+):
 
 ```bash
 npm install
 npm run dev      # play at http://localhost:5173 with hot reload
-npm run build    # rebuilds HexIsles.html
+npm run build    # writes releases/HexIsles.VerN.html (N = gameVersion in package.json)
 ```
 
 ### Controls
@@ -40,13 +41,19 @@ The game autosaves after every action. Choose **Resume saved game** on the start
 ## Scenarios
 | Scenario | Players | VP | Notes |
 |---|---|---|---|
-| Classic Isle | 2–4 | 10 | Official 19-hex layout and component counts; official spiral number order |
+| Classic Isle | 2–4 | 10 | Official 19-hex variable setup and component counts; official spiral number order |
+| Beginner Isle | 2–4 | 10 | The official fixed starter map, identical every game |
+| Large Isle | 3–4 | 12 | 30-hex board of the 5–6 player extension |
 | Balanced Isle | 2–4 | 10 | Same tiles, arranged by an optimiser for fairness |
 | Grand Isle | 3–4 | 11 | Original 24-hex design for 4 players |
-| Duel Isle | 2 | 10 | Original 16-hex design for one-on-one games |
+| Duel Isle | 2 | 9 | Original 16-hex design for one-on-one games |
 
-Every map can use *Official spiral*, *Random* (no adjacent 6/8) or *Balanced (calculated)*
-number placement. The start screen shows a fairness report for the generated map.
+Every random map can use *Official spiral*, *Random* (no adjacent 6/8) or *Balanced (calculated)*
+number placement, harbors in *official positions* or *anywhere on the coast*, and the desert
+*random* or *in the centre*. The start screen shows a fairness report for the generated map.
+
+**Points to win** can be changed on the start screen: up to 15 with standard pieces, or 18 with
+*Extended pieces*. See `docs/ai-and-scenarios.md` for the simulations behind these limits.
 
 ## Computer players
 * **Easy:** heuristic play with lots of randomness. Generous trader, doesn't target the leader.

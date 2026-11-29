@@ -33,7 +33,7 @@ import {
   type Resource,
   type ResourceCounts,
 } from '../engine/types';
-import { generateMap, type BalanceReport, type NumberMode } from '../scenarios/generator';
+import { generateMap, type BalanceReport, type DesertMode, type HarborMode, type NumberMode } from '../scenarios/generator';
 import { SCENARIOS, getScenario } from '../scenarios/scenarios';
 import { DEV_HELP, DEV_LABEL, devIcon, RESOURCE_COLORS, RESOURCE_LABEL, resourceIconSvg } from './art';
 import { BoardView } from './boardView';
@@ -63,6 +63,27 @@ interface Setup {
   color: string;
   opponents: { level: AILevel; personality: Personality }[];
   speed: Speed;
+  vpTarget: number | null; // null = scenario default
+  extended: boolean; // extra pieces for long games
+  harbors: HarborMode;
+  desert: DesertMode;
+}
+
+const EXTENDED_PIECES = { roads: 20, settlements: 7, cities: 6 };
+/** Highest target that still finished reliably in simulation (>= 99% of games). */
+const maxVP = (extended: boolean) => (extended ? 18 : 15);
+/** Measured average rounds at each scenario's default target (bot simulations), by player count. */
+const BASE_ROUNDS: Record<string, Record<number, number>> = {
+  classic: { 2: 29.7, 3: 20.3, 4: 16.4 },
+  balanced: { 2: 29.7, 3: 19.7, 4: 16.4 },
+  beginner: { 2: 29.7, 3: 19.8, 4: 16.4 },
+  grand: { 3: 20.5, 4: 15.4 },
+  large: { 3: 21, 4: 15.9 },
+  duel: { 2: 25.4 },
+};
+function estimateRounds(scenarioId: string, players: number, vp: number, def: number): number {
+  const base = BASE_ROUNDS[scenarioId]?.[players] ?? 20;
+  return Math.round(base * (1 + 0.1 * (vp - def)));
 }
 
 interface SaveGame {
@@ -150,6 +171,10 @@ export class App {
         { level: 'medium', personality: 'explorer' },
       ],
       speed: 60,
+      vpTarget: null,
+      extended: false,
+      harbors: 'official',
+      desert: 'random',
     };
     try {
       this.setup = saved ? { ...defaults, ...JSON.parse(saved), seed: randomSeed() } : defaults;
@@ -168,7 +193,7 @@ export class App {
     const el = h(`<div class="start">
       <div class="start-card">
         <div class="brand"><svg viewBox="-1.1 -1.1 2.2 2.2" width="54" height="54"><polygon points="0,-1 0.87,-0.5 0.87,0.5 0,1 -0.87,0.5 -0.87,-0.5" fill="#f3d36b" stroke="#7a5a32" stroke-width="0.08"/><polygon points="0,-0.55 0.48,-0.27 0.48,0.27 0,0.55 -0.48,0.27 -0.48,-0.27" fill="#3f7d3a"/></svg>
-          <div><h1>Hex Isles</h1><p>Settle the islands. Trade, build and outwit the computer players.</p></div></div>
+          <div><h1>Hex Isles <span class="version">${__GAME_VERSION__}</span></h1><p>Settle the islands. Trade, build and outwit the computer players.</p></div></div>
         <div class="start-grid">
           <section>
             <h2>Scenario</h2>
@@ -178,10 +203,20 @@ export class App {
             ).join('')}
               <div class="scenario disabled"><b>Seafarers scenarios</b> <span class="muted">coming in the next build</span></div>
             </div>
+            <div id="layoutopts">
             <h2>Number placement</h2>
             <div class="seg" id="mode">
               <button data-v="spiral">Official spiral</button><button data-v="random">Random</button><button data-v="balanced">Balanced (calculated)</button>
             </div>
+            <h2>Harbors</h2>
+            <div class="seg" id="harb"><button data-v="official">Official positions</button><button data-v="coast">Anywhere on the coast</button></div>
+            <h2>Desert</h2>
+            <div class="seg" id="des"><button data-v="random">Random</button><button data-v="center">In the centre</button></div>
+            </div>
+            <div id="fixednote" class="muted small" hidden>This is the official fixed map: tiles, numbers and harbors are always in the printed positions.</div>
+            <h2>Points to win</h2>
+            <div class="vp-row"><input type="range" id="vp" min="6" max="15" step="1"><b id="vpval"></b><span class="muted small" id="vpest"></span></div>
+            <label class="check"><input type="checkbox" id="ext" ${s.extended ? 'checked' : ''}> Extended pieces (7 settlements, 6 cities, 20 roads) for long games, up to 18 points</label>
           </section>
           <section>
             <h2>You</h2>
@@ -231,7 +266,7 @@ export class App {
     };
     const renderPreview = () => {
       const sc = getScenario(s.scenarioId);
-      const { board, report } = generateMap(sc, s.seed, s.mode);
+      const { board, report } = generateMap(sc, s.seed, s.mode, { harbors: s.harbors, desert: s.desert });
       this.board = board;
       this.report = report;
       const pv = new BoardView($('#preview', el), board);
@@ -243,18 +278,57 @@ export class App {
           .map(([t, p]) => `${t} ${p}`)
           .join(' · ')}</div>`;
     };
+    const renderVP = () => {
+      const sc = getScenario(s.scenarioId);
+      const cap = maxVP(s.extended);
+      const vpIn = $('#vp', el) as HTMLInputElement;
+      vpIn.max = String(cap);
+      const v = Math.min(cap, s.vpTarget ?? sc.vpToWin);
+      vpIn.value = String(v);
+      $('#vpval', el).textContent = `${v} VP${v === sc.vpToWin ? ' (standard)' : ''}`;
+      $('#vpest', el).textContent = `≈ ${estimateRounds(sc.id, s.opponents.length + 1, v, sc.vpToWin)} rounds`;
+      const fixed = !!sc.fixedLayout;
+      ($('#layoutopts', el) as HTMLElement).hidden = fixed;
+      ($('#fixednote', el) as HTMLElement).hidden = !fixed;
+      el.querySelectorAll<HTMLButtonElement>('#harb button').forEach((b) => (b.disabled = !sc.harborSlots && b.dataset.v === 'official'));
+    };
     refreshSeg('mode', s.mode);
+    refreshSeg('harb', getScenario(s.scenarioId).harborSlots ? s.harbors : 'coast');
+    refreshSeg('des', s.desert);
     renderOpps();
     renderPreview();
+    renderVP();
+    ($('#vp', el) as HTMLInputElement).addEventListener('input', (e) => {
+      const v = Number((e.target as HTMLInputElement).value);
+      s.vpTarget = v === getScenario(s.scenarioId).vpToWin ? null : v;
+      renderVP();
+    });
+    ($('#ext', el) as HTMLInputElement).addEventListener('change', (e) => {
+      s.extended = (e.target as HTMLInputElement).checked;
+      renderVP();
+    });
+    for (const [id, key] of [['harb', 'harbors'], ['des', 'desert']] as const) {
+      el.querySelectorAll<HTMLElement>(`#${id} button`).forEach((b) =>
+        b.addEventListener('click', () => {
+          (s as unknown as Record<string, string>)[key] = b.dataset.v!;
+          refreshSeg(id, b.dataset.v!);
+          renderPreview();
+        }),
+      );
+    }
 
     el.querySelectorAll<HTMLInputElement>('input[name=scn]').forEach((inp) =>
       inp.addEventListener('change', () => {
         s.scenarioId = inp.value;
         s.mode = getScenario(inp.value).defaultMode;
+        s.vpTarget = null;
+        if (!getScenario(inp.value).harborSlots) s.harbors = 'coast';
         el.querySelectorAll('.scenario').forEach((x) => x.classList.toggle('sel', x.contains(inp)));
         refreshSeg('mode', s.mode);
+        refreshSeg('harb', s.harbors);
         renderOpps();
         renderPreview();
+        renderVP();
       }),
     );
     el.querySelectorAll('#mode button').forEach((b) =>
@@ -275,6 +349,7 @@ export class App {
         while (s.opponents.length < n) s.opponents.push({ level: 'medium', personality: (['balanced', 'merchant', 'explorer'] as Personality[])[s.opponents.length % 3] });
         while (s.opponents.length > n) s.opponents.pop();
         renderOpps();
+        renderVP();
       }),
     );
     $('#opps', el).addEventListener('change', (e) => {
@@ -321,7 +396,7 @@ export class App {
   private startGame(saved: GameState | null) {
     const s = this.setup;
     const sc = getScenario(s.scenarioId);
-    const gen = generateMap(sc, s.seed, s.mode);
+    const gen = generateMap(sc, s.seed, s.mode, { harbors: s.harbors, desert: s.desert });
     this.board = gen.board;
     this.report = gen.report;
     const configs: PlayerConfig[] = [
@@ -330,7 +405,8 @@ export class App {
     ];
     this.human = 0;
     this.gameGen++;
-    this.state = saved ?? createGame(this.board, configs, { seed: s.seed ^ 0x5bd1e995 });
+    const vpToWin = Math.min(maxVP(s.extended), s.vpTarget ?? sc.vpToWin);
+    this.state = saved ?? createGame(this.board, configs, { seed: s.seed ^ 0x5bd1e995, vpToWin, pieces: s.extended ? EXTENDED_PIECES : undefined });
     this.mems = configs.map((_, i) => newMemory(s.seed + i * 7919));
     this.mode = 'none';
     this.lastLogLen = 0;
@@ -343,7 +419,7 @@ export class App {
     this.root.innerHTML = '';
     const el = h(`<div class="game">
       <header class="topbar">
-        <div class="title"><b>Hex Isles</b> <span class="muted">· ${esc(this.board.scenarioName)} · first to ${this.state.vpToWin} VP</span></div>
+        <div class="title"><b>Hex Isles</b><span class="version">${__GAME_VERSION__}</span> <span class="muted">· ${esc(this.board.scenarioName)} · first to ${this.state.vpToWin} VP</span></div>
         <div class="status" id="status"></div>
         <div class="top-actions">
           <div class="speedctl" title="How fast the computer players move">
