@@ -23,7 +23,11 @@ npm run build    # rebuilds HexIsles.html
 |---|---|
 | Place / build | Click a build button, then click a glowing spot on the board |
 | Roll dice | **Roll dice** button or `R` |
-| Trade | **Trade** button or `T`: choose give/get cards, then *Ask players* or *Trade with bank* |
+| Trade | **Trade** button or `T`: choose give/get cards, then *Ask players* or *Trade with bank*. Declining players may make a counter-offer. Pick only what you need and press **What do you want?** to hear each player's price |
+| Answer a computer's offer | Accept, Decline, or **Counter-offer…** with your own terms |
+| Game speed | Drag the **Slow ↔ Fast** bar in the top bar (also on the start screen and in the menu) |
+| Pause the computer players | **Pause** button or `P` |
+| 3D view | **3D view** button tilts the board |
 | End turn | **End turn** or `E` |
 | Cancel build mode | `Esc` |
 

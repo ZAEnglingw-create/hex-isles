@@ -1,5 +1,5 @@
 // Main application: start screen, game loop (human + computer players), panels and dialogs.
-import { botAcceptsTrade, botDiscard, botMove, newMemory, type BotMemory } from '../ai/bot';
+import { botAcceptsTrade, botCounterOffer, botDiscard, botMove, newMemory, type BotMemory } from '../ai/bot';
 import {
   applyAction,
   canAfford,
@@ -47,8 +47,13 @@ const PLAYER_COLORS = [
   { name: 'Teal', value: '#1fa39a' },
 ];
 const BOT_NAMES = ['Ada', 'Bjorn', 'Cleo', 'Dorian', 'Esme', 'Felix'];
-const SPEEDS = { slow: 1000, normal: 600, fast: 260 } as const;
-type Speed = keyof typeof SPEEDS;
+/** Speed is a 0..100 slider value: 0 = very slow (about 3 s per computer move), 100 = very fast. */
+type Speed = number;
+const speedDelay = (v: number) => Math.round(2800 * Math.pow(1 - v / 100, 1.6) + 140);
+const speedLabel = (v: number) => (v < 20 ? 'Very slow' : v < 45 ? 'Slow' : v < 70 ? 'Normal' : v < 88 ? 'Fast' : 'Very fast');
+const LEGACY_SPEED: Record<string, number> = { verySlow: 10, slow: 35, normal: 60, fast: 90 };
+const speedSlider = (id: string, v: number) =>
+  `<span class="speed-slider"><span class="muted small">Slow</span><input type="range" id="${id}" min="0" max="100" step="1" value="${v}" aria-label="Game speed"><span class="muted small">Fast</span><span class="speed-val" id="${id}-val">${speedLabel(v)}</span></span>`;
 
 interface Setup {
   scenarioId: string;
@@ -119,6 +124,8 @@ export class App {
   private modalOpen = false;
   private lastLogLen = 0;
   private gameGen = 0;
+  private paused = false;
+  private tilt = safeGet('hex-isles-tilt') !== '0';
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -142,10 +149,11 @@ export class App {
         { level: 'medium', personality: 'builder' },
         { level: 'medium', personality: 'explorer' },
       ],
-      speed: 'normal',
+      speed: 60,
     };
     try {
       this.setup = saved ? { ...defaults, ...JSON.parse(saved), seed: randomSeed() } : defaults;
+      if (typeof this.setup.speed !== 'number') this.setup.speed = LEGACY_SPEED[this.setup.speed as unknown as string] ?? 60;
     } catch {
       this.setup = defaults;
     }
@@ -184,7 +192,7 @@ export class App {
             <div class="seg" id="oppcount"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
             <div id="opps"></div>
             <h2>Game speed</h2>
-            <div class="seg" id="speed"><button data-v="slow">Relaxed</button><button data-v="normal">Normal</button><button data-v="fast">Fast</button></div>
+            ${speedSlider('speed', s.speed)}
           </section>
           <section class="preview-col">
             <h2>Map preview</h2>
@@ -236,7 +244,6 @@ export class App {
           .join(' · ')}</div>`;
     };
     refreshSeg('mode', s.mode);
-    refreshSeg('speed', s.speed);
     renderOpps();
     renderPreview();
 
@@ -257,12 +264,11 @@ export class App {
         renderPreview();
       }),
     );
-    el.querySelectorAll('#speed button').forEach((b) =>
-      b.addEventListener('click', () => {
-        s.speed = (b as HTMLElement).dataset.v as Speed;
-        refreshSeg('speed', s.speed);
-      }),
-    );
+    const sp = $('#speed', el) as HTMLInputElement;
+    sp.addEventListener('input', () => {
+      s.speed = Number(sp.value);
+      $('#speed-val', el).textContent = speedLabel(s.speed);
+    });
     el.querySelectorAll('#oppcount button').forEach((b) =>
       b.addEventListener('click', () => {
         const n = Number((b as HTMLElement).dataset.v);
@@ -339,7 +345,13 @@ export class App {
       <header class="topbar">
         <div class="title"><b>Hex Isles</b> <span class="muted">· ${esc(this.board.scenarioName)} · first to ${this.state.vpToWin} VP</span></div>
         <div class="status" id="status"></div>
-        <div class="top-actions"><button class="ghost small-btn" id="costs">Building costs</button><button class="ghost small-btn" id="menu">Menu</button></div>
+        <div class="top-actions">
+          <div class="speedctl" title="How fast the computer players move">
+            ${speedSlider('topspeed', this.setup.speed)}
+            <button class="ghost small-btn" id="pause" title="Pause the computer players (P)">Pause</button>
+          </div>
+          <button class="ghost small-btn" id="view3d" title="Toggle the tilted 3D view">${this.tilt ? '3D view: on' : '3D view: off'}</button>
+          <button class="ghost small-btn" id="costs">Building costs</button><button class="ghost small-btn" id="menu">Menu</button></div>
       </header>
       <main class="main">
         <div class="board-wrap" id="boardwrap"><div class="board" id="board"></div><div class="toasts" id="toasts"></div>
@@ -361,6 +373,12 @@ export class App {
     this.view = new BoardView($('#board'), this.board);
     this.view.setColors(this.state.players.map((p) => p.color));
     $('#menu').addEventListener('click', () => this.openMenu());
+    const ts = $('#topspeed', el) as HTMLInputElement;
+    ts.addEventListener('input', () => this.setSpeed(Number(ts.value)));
+    $('#pause').addEventListener('click', () => this.togglePause());
+    $('#view3d').addEventListener('click', () => this.toggleTilt());
+    this.applySpeed();
+    this.applyTilt();
     $('#costs').addEventListener('click', () => this.openCosts());
     this.renderDice(null);
   }
@@ -370,6 +388,51 @@ export class App {
       clearTimeout(this.aiTimer);
       this.aiTimer = null;
     }
+  }
+
+  private setSpeed(sp: Speed) {
+    this.setup.speed = sp;
+    safeSet(SETUP_KEY, JSON.stringify({ ...this.setup, seed: undefined }));
+    for (const id of ['topspeed', 'menuspeed']) {
+      const inp = document.getElementById(id) as HTMLInputElement | null;
+      if (inp && Number(inp.value) !== sp) inp.value = String(sp);
+      const lab = document.getElementById(`${id}-val`);
+      if (lab) lab.textContent = speedLabel(sp);
+    }
+    this.applySpeed();
+  }
+
+  /** Scale animation durations with the chosen speed so slow games also animate slowly. */
+  private applySpeed() {
+    const f = this.animScale();
+    document.documentElement.style.setProperty('--anim', String(f));
+  }
+
+  private animScale(): number {
+    return Math.max(0.5, Math.min(2.4, speedDelay(this.setup.speed) / 650));
+  }
+
+  private togglePause() {
+    this.paused = !this.paused;
+    const b = document.getElementById('pause');
+    if (b) {
+      b.textContent = this.paused ? 'Resume' : 'Pause';
+      b.classList.toggle('on', this.paused);
+    }
+    if (this.paused) this.stopAI();
+    this.advance();
+  }
+
+  private toggleTilt() {
+    this.tilt = !this.tilt;
+    safeSet('hex-isles-tilt', this.tilt ? '1' : '0');
+    this.applyTilt();
+  }
+
+  private applyTilt() {
+    document.getElementById('board')?.classList.toggle('tilt', this.tilt);
+    const b = document.getElementById('view3d');
+    if (b) b.textContent = this.tilt ? '3D view: on' : '3D view: off';
   }
 
   private save() {
@@ -393,7 +456,7 @@ export class App {
   }
 
   private delay(): number {
-    return SPEEDS[this.setup.speed];
+    return speedDelay(this.setup.speed);
   }
 
   private advance() {
@@ -406,6 +469,10 @@ export class App {
       return;
     }
     if (this.busy) return;
+    if (this.paused && st.players[st.current].isAI) {
+      $('#status').innerHTML = `<span class="paused-tag">Paused</span> press Resume (or P) to continue`;
+      return;
+    }
     if (st.phase === 'discard') {
       const aiPending = Object.keys(st.pendingDiscards)
         .map(Number)
@@ -418,6 +485,10 @@ export class App {
         return;
       }
       if (st.pendingDiscards[this.human] !== undefined) this.openDiscard();
+      return;
+    }
+    if (this.paused && st.players[st.current].isAI) {
+      $('#status').innerHTML = `<span class="paused-tag">Paused</span> press Resume (or P) to continue`;
       return;
     }
     if (st.players[st.current].isAI) {
@@ -444,25 +515,22 @@ export class App {
     }
     // trade offer
     this.busy = true;
-    let taker: number | undefined;
+    let deal: { partner: number; give: Partial<ResourceCounts>; get: Partial<ResourceCounts> } | null = null;
     for (const o of mv.to) {
       if (o === this.human) {
-        const me = this.state.players[this.human];
-        const can = RESOURCES.every((r) => me.resources[r] >= (mv.get[r] ?? 0));
-        if (!can) continue;
-        const ok = await this.askOffer(pid, mv.give, mv.get);
-        if (ok) {
-          taker = o;
+        const res = await this.askOffer(pid, mv.give, mv.get);
+        if (res) {
+          deal = { partner: o, ...res };
           break;
         }
       } else if (botAcceptsTrade(this.board, this.state, o, pid, mv.get, mv.give, this.mems[o])) {
-        taker = o;
+        deal = { partner: o, give: mv.give, get: mv.get };
         break;
       }
     }
     this.busy = false;
-    if (taker !== undefined) {
-      this.dispatch({ type: 'playerTrade', partner: taker, give: mv.give, get: mv.get });
+    if (deal && this.state.current === pid) {
+      this.dispatch({ type: 'playerTrade', partner: deal.partner, give: deal.give, get: deal.get });
     } else {
       this.advance();
     }
@@ -559,7 +627,7 @@ export class App {
     const me = this.state.players[this.human];
     $('#hand').innerHTML = RESOURCES.map(
       (r) => `<div class="rcard ${me.resources[r] ? '' : 'empty'}" style="--rc:${RESOURCE_COLORS[r]}" title="${RESOURCE_LABEL[r]}" data-res="${r}">
-        ${resourceIconSvg(r, 30)}<span class="rname">${RESOURCE_LABEL[r]}</span><span class="rcount">${me.resources[r]}</span></div>`,
+        ${resourceIconSvg(r, 44)}<span class="rname">${RESOURCE_LABEL[r]}</span><span class="rcount">${me.resources[r]}</span></div>`,
     ).join('');
     const playable = new Set(playableDevCards(this.state, this.human));
     const groups = new Map<DevCardType, { n: number; fresh: number }>();
@@ -628,38 +696,44 @@ export class App {
   private renderHighlights() {
     const st = this.state;
     const v = this.view;
+    const phaseAtRender = st.phase;
+    const guard = (fn: (id: number) => void) => (id: number) => {
+      // ignore clicks on highlights that became stale (turn or phase changed)
+      if (this.state.current !== this.human || this.state.phase !== phaseAtRender || this.busy || this.modalOpen) return;
+      fn(id);
+    };
     v.clearHighlights();
     if (st.current !== this.human || this.busy) return;
     const color = st.players[this.human].color === '#f4f1e8' ? '#ffe680' : '#ffffff';
     switch (st.phase) {
       case 'setupSettlement':
-        v.highlight('vertex', legalSetupSettlements(this.board, st), (id) => this.dispatch({ type: 'placeSettlement', vertex: id }), color);
+        v.highlight('vertex', legalSetupSettlements(this.board, st), guard((id) => this.dispatch({ type: 'placeSettlement', vertex: id })), color);
         break;
       case 'setupRoad':
-        v.highlight('edge', legalSetupRoads(this.board, st), (id) => this.dispatch({ type: 'placeRoad', edge: id }), color);
+        v.highlight('edge', legalSetupRoads(this.board, st), guard((id) => this.dispatch({ type: 'placeRoad', edge: id })), color);
         break;
       case 'robber':
-        v.highlight('hex', legalRobberHexes(this.board, st), (id) => this.dispatch({ type: 'moveRobber', hex: id }), '#ffdd55');
+        v.highlight('hex', legalRobberHexes(this.board, st), guard((id) => this.dispatch({ type: 'moveRobber', hex: id })), '#ffdd55');
         break;
       case 'roadBuilding':
-        v.highlight('edge', legalRoads(this.board, st, this.human), (id) => this.dispatch({ type: 'buildRoad', edge: id }), color);
+        v.highlight('edge', legalRoads(this.board, st, this.human), guard((id) => this.dispatch({ type: 'buildRoad', edge: id })), color);
         break;
       case 'main':
         if (this.mode === 'road')
-          v.highlight('edge', legalRoads(this.board, st, this.human), (id) => {
+          v.highlight('edge', legalRoads(this.board, st, this.human), guard((id) => {
             this.mode = canAfford(this.state.players[this.human], COSTS.road) ? 'road' : 'none';
             this.dispatch({ type: 'buildRoad', edge: id });
-          }, color);
+          }), color);
         else if (this.mode === 'settlement')
-          v.highlight('vertex', legalSettlements(this.board, st, this.human), (id) => {
+          v.highlight('vertex', legalSettlements(this.board, st, this.human), guard((id) => {
             this.mode = 'none';
             this.dispatch({ type: 'buildSettlement', vertex: id });
-          }, color);
+          }), color);
         else if (this.mode === 'city')
-          v.highlight('vertex', legalCities(st, this.human), (id) => {
+          v.highlight('vertex', legalCities(st, this.human), guard((id) => {
             this.mode = 'none';
             this.dispatch({ type: 'buildCity', vertex: id });
-          }, color);
+          }), color);
         break;
     }
     if (st.phase === 'main' && this.mode === 'road') {
@@ -734,7 +808,7 @@ export class App {
           break;
         case 'produce':
           this.view.flashHex(ev.hex);
-          for (let i = 0; i < Math.min(ev.amount, 3); i++) setTimeout(() => this.flyResource(ev.resource, ev.hex, ev.player), 380 + i * 120);
+          for (let i = 0; i < Math.min(ev.amount, 3); i++) setTimeout(() => this.flyResource(ev.resource, ev.hex, ev.player), (380 + i * 120) * this.animScale());
           break;
         case 'steal':
           this.flyCardBetween(ev.victim, ev.thief, ev.thief === this.human || ev.victim === this.human ? ev.resource : null);
@@ -770,7 +844,7 @@ export class App {
     const tick = () => {
       if (n++ < 6) {
         this.renderDice([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
-        setTimeout(tick, 55);
+        setTimeout(tick, 60 * this.animScale());
       } else {
         this.renderDice(d);
         box.classList.remove('rolling');
@@ -813,7 +887,7 @@ export class App {
         { transform: `translate(${from.x - 15}px, ${from.y - 35}px) scale(1.15)`, opacity: 1, offset: 0.25 },
         { transform: `translate(${to.x - 15}px, ${to.y - 15}px) scale(0.8)`, opacity: 0.9 },
       ],
-      { duration: 750, easing: 'cubic-bezier(.5,.0,.3,1)' },
+      { duration: 800 * this.animScale(), easing: 'cubic-bezier(.5,.0,.3,1)' },
     );
     anim.onfinish = () => node.remove();
   }
@@ -846,10 +920,14 @@ export class App {
   }
 
   /** Resource picker with +/- steppers. */
-  private picker(container: HTMLElement, opts: { max?: (r: Resource) => number; onChange?: (c: ResourceCounts) => void }): () => ResourceCounts {
+  private picker(
+    container: HTMLElement,
+    opts: { max?: (r: Resource) => number; onChange?: (c: ResourceCounts) => void; initial?: Partial<ResourceCounts> },
+  ): () => ResourceCounts {
     const counts: ResourceCounts = { brick: 0, lumber: 0, wool: 0, grain: 0, ore: 0 };
+    for (const r of RESOURCES) counts[r] = opts.initial?.[r] ?? 0;
     container.innerHTML = RESOURCES.map(
-      (r) => `<div class="pick" data-r="${r}" style="--rc:${RESOURCE_COLORS[r]}">${resourceIconSvg(r, 28)}<button class="minus">−</button><span class="n">0</span><button class="plus">+</button>${
+      (r) => `<div class="pick ${counts[r] ? 'has' : ''}" data-r="${r}" style="--rc:${RESOURCE_COLORS[r]}">${resourceIconSvg(r, 30)}<button class="minus">−</button><span class="n">${counts[r]}</span><button class="plus">+</button>${
         opts.max ? `<span class="muted tiny">/${opts.max(r)}</span>` : ''
       }</div>`,
     ).join('');
@@ -947,14 +1025,15 @@ export class App {
         <div><div class="label">You give</div><div class="picker" id="give"></div></div>
         <div><div class="label">You get</div><div class="picker" id="get"></div></div>
       </div>
-      <div class="trade-out" id="out"><span class="muted">Choose cards, then ask the other players or trade with the bank.</span></div>
-      <div class="modal-actions"><button class="ghost" id="close">Close</button><button id="bank">Trade with bank</button><button class="primary" id="ask">Ask players</button></div>
+      <div class="trade-out" id="out"><span class="muted">Choose cards, then ask the other players or trade with the bank. Only know what you need? Pick it under <b>You get</b> and press <b>What do you want?</b></span></div>
+      <div class="modal-actions"><button class="ghost" id="close">Close</button><button id="bank">Trade with bank</button><button id="quote" title="Ask the other players what they want in exchange">❓ What do you want?</button><button class="primary" id="ask">Ask players</button></div>
       <div class="ratios muted small">Bank rates: ${RESOURCES.map((r) => `${resourceIconSvg(r, 14)} ${ratios[r]}:1`).join(' &nbsp; ')}</div>`, true);
     const out = $('#out', m);
     const give = this.picker($('#give', m), { max: (r) => me.resources[r], onChange: () => upd() });
     const get = this.picker($('#get', m), { max: () => 9, onChange: () => upd() });
     const bankBtn = $('#bank', m) as HTMLButtonElement;
     const askBtn = $('#ask', m) as HTMLButtonElement;
+    const quoteBtn = $('#quote', m) as HTMLButtonElement;
     const bankPlan = (): { give: Resource; get: Resource; count: number }[] | null => {
       // bank trade: each "get" card must be paid by `ratio` identical cards of one give resource
       const g = give();
@@ -980,6 +1059,7 @@ export class App {
       const valid = totalCards(g) > 0 && totalCards(w) > 0 && RESOURCES.every((r) => !(g[r] && w[r]));
       askBtn.disabled = !valid;
       bankBtn.disabled = !bankPlan();
+      quoteBtn.disabled = !(totalCards(w) > 0 && RESOURCES.every((r) => !(g[r] && w[r])));
     };
     upd();
     $('#close', m).addEventListener('click', () => this.closeModal());
@@ -998,48 +1078,155 @@ export class App {
       this.save();
       this.advance();
     });
+    // "What do you want?": the human names what they need; each bot names its price.
+    quoteBtn.addEventListener('click', () => {
+      const w = { ...get() };
+      const offered = { ...give() };
+      out.innerHTML = '';
+      for (const p of this.state.players) {
+        if (p.id === this.human) continue;
+        const has = RESOURCES.every((r) => p.resources[r] >= w[r]);
+        let quote: { give: Partial<ResourceCounts>; get: Partial<ResourceCounts> } | null = null;
+        if (has) {
+          // if the human already put some cards on the table, see if that is enough first
+          if (totalCards(offered) > 0 && botAcceptsTrade(this.board, this.state, p.id, this.human, w, offered, this.mems[p.id])) quote = { give: w, get: offered };
+          else quote = botCounterOffer(this.board, this.state, p.id, this.human, w, {}, this.mems[p.id]);
+        }
+        const humanCanPay = quote && RESOURCES.every((r) => (quote!.get[r] ?? 0) <= me.resources[r]);
+        const row = h(`<div class="resp"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>
+          ${
+            !has
+              ? `<span class="no">doesn't have that to trade</span>`
+              : quote
+                ? `<span class="counter">wants ${this.cardList(quote.get)} for ${this.cardList(quote.give)}</span>
+                   <span class="resp-btns"><button class="small-btn" data-act="no">Reject</button><button class="small-btn primary" data-act="yes" ${humanCanPay ? '' : 'disabled title="You do not have those cards"'}>Accept</button></span>`
+                : `<span class="no">won't trade that right now</span>`
+          }</div>`);
+        row.querySelector('[data-act=yes]')?.addEventListener('click', () => {
+          this.closeModal();
+          this.dispatch({ type: 'playerTrade', partner: p.id, give: quote!.get, get: quote!.give });
+        });
+        row.querySelector('[data-act=no]')?.addEventListener('click', () => {
+          row.querySelector('.resp-btns')?.remove();
+          row.querySelector('.counter')!.innerHTML += ' <span class="no">(rejected)</span>';
+        });
+        out.appendChild(row);
+      }
+    });
     askBtn.addEventListener('click', () => {
       const g = { ...give() };
       const w = { ...get() };
-      const rows = this.state.players
-        .filter((p) => p.id !== this.human)
-        .map((p) => {
-          const has = RESOURCES.every((r) => p.resources[r] >= w[r]);
-          const ok = has && botAcceptsTrade(this.board, this.state, p.id, this.human, w, g, this.mems[p.id]);
-          return `<div class="resp"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b> ${
-            ok ? `<span class="yes">accepts</span><button class="small-btn primary" data-p="${p.id}">Trade with ${esc(p.name)}</button>` : `<span class="no">declines</span>`
-          }</div>`;
-        })
-        .join('');
-      out.innerHTML = rows;
-      out.querySelectorAll<HTMLElement>('button[data-p]').forEach((b) =>
-        b.addEventListener('click', () => {
+      out.innerHTML = '';
+      for (const p of this.state.players) {
+        if (p.id === this.human) continue;
+        const has = RESOURCES.every((r) => p.resources[r] >= w[r]);
+        const ok = has && botAcceptsTrade(this.board, this.state, p.id, this.human, w, g, this.mems[p.id]);
+        // a bot that declines may propose an alternative (bot perspective: give/get)
+        const counter = ok ? null : botCounterOffer(this.board, this.state, p.id, this.human, has ? w : clampTo(w, p.resources), g, this.mems[p.id]);
+        const humanCanPay = counter && RESOURCES.every((r) => (counter.get[r] ?? 0) <= me.resources[r]);
+        const row = h(`<div class="resp"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>
+          ${
+            ok
+              ? `<span class="yes">accepts</span><button class="small-btn primary" data-act="take">Trade with ${esc(p.name)}</button>`
+              : counter
+                ? `<span class="counter">counter-offer: you give ${this.cardList(counter.get)} for ${this.cardList(counter.give)}</span>
+                   <span class="resp-btns"><button class="small-btn" data-act="no">Reject</button><button class="small-btn primary" data-act="counter" ${humanCanPay ? '' : 'disabled title="You do not have those cards"'}>Accept</button></span>`
+                : `<span class="no">declines</span>`
+          }</div>`);
+        row.querySelector('[data-act=take]')?.addEventListener('click', () => {
           this.closeModal();
-          this.dispatch({ type: 'playerTrade', partner: Number(b.dataset.p), give: g, get: w });
-        }),
-      );
+          this.dispatch({ type: 'playerTrade', partner: p.id, give: g, get: w });
+        });
+        row.querySelector('[data-act=counter]')?.addEventListener('click', () => {
+          this.closeModal();
+          this.dispatch({ type: 'playerTrade', partner: p.id, give: counter!.get, get: counter!.give });
+        });
+        row.querySelector('[data-act=no]')?.addEventListener('click', () => {
+          row.querySelector('.resp-btns')?.remove();
+          row.querySelector('.counter')!.innerHTML += ' <span class="no">(rejected)</span>';
+        });
+        out.appendChild(row);
+      }
     });
   }
 
-  private askOffer(from: number, give: Partial<ResourceCounts>, get: Partial<ResourceCounts>): Promise<boolean> {
+  private cardList(c: Partial<ResourceCounts>): string {
+    return RESOURCES.filter((r) => c[r])
+      .map((r) => `<span class="mini-res">${resourceIconSvg(r, 20)}${c[r]! > 1 ? `×${c[r]}` : ''}</span>`)
+      .join(' ');
+  }
+
+  /**
+   * A bot offers the human a trade. The human can accept, decline, or send back a counter-offer
+   * which the bot accepts, rejects, or answers with its own alternative.
+   * Resolves with the agreed deal from the bot's perspective (give = bot gives) or null.
+   */
+  private askOffer(from: number, give: Partial<ResourceCounts>, get: Partial<ResourceCounts>): Promise<{ give: Partial<ResourceCounts>; get: Partial<ResourceCounts> } | null> {
     return new Promise((resolve) => {
       const st = this.state;
       const p = st.players[from];
+      const me = st.players[this.human];
       const list = (c: Partial<ResourceCounts>) =>
         RESOURCES.filter((r) => c[r])
-          .map((r) => `<span class="offer-res">${resourceIconSvg(r, 28)}×${c[r]}</span>`)
-          .join('');
-      const m = this.openModal(`<h3><span class="dot" style="background:${p.color}"></span>${esc(p.name)} offers a trade</h3>
-        <div class="offer"><div><div class="label">You receive</div>${list(give)}</div><div class="arrow">⇄</div><div><div class="label">You give</div>${list(get)}</div></div>
-        <div class="modal-actions"><button class="ghost" id="no">Decline</button><button class="primary" id="yes">Accept</button></div>`);
-      $('#yes', m).addEventListener('click', () => {
+          .map((r) => `<span class="offer-res">${resourceIconSvg(r, 34)}×${c[r]}</span>`)
+          .join('') || '<span class="muted">nothing</span>';
+      const canPay = (c: Partial<ResourceCounts>) => RESOURCES.every((r) => (c[r] ?? 0) <= me.resources[r]);
+      let rounds = 0;
+      const finish = (v: { give: Partial<ResourceCounts>; get: Partial<ResourceCounts> } | null) => {
         this.closeModal();
-        resolve(true);
-      });
-      $('#no', m).addEventListener('click', () => {
-        this.closeModal();
-        resolve(false);
-      });
+        resolve(v);
+      };
+      // show an offer (bot perspective) with Accept / Decline / Counter
+      const showOffer = (bGive: Partial<ResourceCounts>, bGet: Partial<ResourceCounts>, note: string) => {
+        const m = this.openModal(`<h3><span class="dot" style="background:${p.color}"></span>${esc(p.name)} ${note}</h3>
+          <div class="offer"><div><div class="label">You receive</div>${list(bGive)}</div><div class="arrow">⇄</div><div><div class="label">You give</div>${list(bGet)}</div></div>
+          ${canPay(bGet) ? '' : `<p class="muted small">You don't have the cards for this trade, but you can send a counter-offer.</p>`}
+          <div class="modal-actions"><button class="ghost" id="no">Decline</button><button id="ctr">Counter-offer…</button><button class="primary" id="yes" ${canPay(bGet) ? '' : 'disabled'}>Accept</button></div>`);
+        $('#yes', m).addEventListener('click', () => finish({ give: bGive, get: bGet }));
+        $('#no', m).addEventListener('click', () => finish(null));
+        $('#ctr', m).addEventListener('click', () => showCounter(bGive, bGet));
+      };
+      // human edits a counter-offer
+      const showCounter = (bGive: Partial<ResourceCounts>, bGet: Partial<ResourceCounts>) => {
+        const m = this.openModal(`<h3>Counter-offer to ${esc(p.name)}</h3>
+          <div class="trade-cols">
+            <div><div class="label">You give</div><div class="picker" id="cg"></div></div>
+            <div><div class="label">You get</div><div class="picker" id="cw"></div></div>
+          </div>
+          <div class="trade-out" id="cres"></div>
+          <div class="modal-actions"><button class="ghost" id="back">Back</button><button class="ghost" id="no">Decline offer</button><button class="primary" id="send">Send counter-offer</button></div>`);
+        const sendBtn = $('#send', m) as HTMLButtonElement;
+        const valid = () => {
+          const a = yourGive();
+          const b = yourGet();
+          sendBtn.disabled = !(totalCards(a) > 0 && totalCards(b) > 0 && RESOURCES.every((r) => !(a[r] && b[r])));
+        };
+        const yourGive = this.picker($('#cg', m), { max: (r) => me.resources[r], initial: clampTo(bGet, me.resources), onChange: valid });
+        const yourGet = this.picker($('#cw', m), { max: () => 9, initial: bGive, onChange: valid });
+        valid();
+        $('#back', m).addEventListener('click', () => showOffer(bGive, bGet, 'offers a trade'));
+        $('#no', m).addEventListener('click', () => finish(null));
+        sendBtn.addEventListener('click', () => {
+          rounds++;
+          const humanGive = { ...yourGive() };
+          const humanGet = { ...yourGet() };
+          const botHas = RESOURCES.every((r) => p.resources[r] >= humanGet[r]);
+          const accepted = botHas && botAcceptsTrade(this.board, this.state, from, this.human, humanGet, humanGive, this.mems[from]);
+          if (accepted) {
+            this.toast(`${p.name} accepts your counter-offer.`);
+            finish({ give: humanGet, get: humanGive });
+            return;
+          }
+          const alt = rounds < 3 ? botCounterOffer(this.board, this.state, from, this.human, clampTo(humanGet, p.resources), humanGive, this.mems[from]) : null;
+          if (alt) showOffer(alt.give, alt.get, 'rejects that, but suggests');
+          else {
+            const res = $('#cres', m);
+            res.innerHTML = `<div class="resp"><span class="no">${esc(p.name)} rejects your counter-offer${rounds >= 3 ? ' and ends the negotiation' : ''}.</span></div>`;
+            if (rounds >= 3) sendBtn.disabled = true;
+          }
+        });
+      };
+      showOffer(give, get, 'offers a trade');
     });
   }
 
@@ -1061,17 +1248,13 @@ export class App {
   private openMenu() {
     const m = this.openModal(`<h3>Menu</h3>
       <div class="menu-list">
-        <div class="row">Speed: <div class="seg" id="spd">${(Object.keys(SPEEDS) as Speed[]).map((s) => `<button data-v="${s}" class="${this.setup.speed === s ? 'sel' : ''}">${cap(s)}</button>`).join('')}</div></div>
+        <div class="row">Speed: ${speedSlider('menuspeed', this.setup.speed)}</div>
         <button id="new">Quit to start screen (game is saved)</button>
         <button id="restart">Restart this map</button>
       </div>
       <div class="modal-actions"><button class="primary" id="ok">Back to game</button></div>`, true);
-    m.querySelectorAll<HTMLElement>('#spd button').forEach((b) =>
-      b.addEventListener('click', () => {
-        this.setup.speed = b.dataset.v as Speed;
-        m.querySelectorAll('#spd button').forEach((x) => x.classList.toggle('sel', x === b));
-      }),
-    );
+    const ms = $('#menuspeed', m) as HTMLInputElement;
+    ms.addEventListener('input', () => this.setSpeed(Number(ms.value)));
     $('#new', m).addEventListener('click', () => {
       this.closeModal();
       this.showStart();
@@ -1109,8 +1292,9 @@ export class App {
   private onKey(e: KeyboardEvent) {
     if (!this.state || this.modalOpen || (e.target as HTMLElement).tagName === 'INPUT') return;
     const st = this.state;
-    if (st.current !== this.human || this.busy) return;
     const k = e.key.toLowerCase();
+    if (k === 'p') return this.togglePause();
+    if (st.current !== this.human || this.busy) return;
     if (k === 'r' && st.phase === 'roll') this.dispatch({ type: 'roll' });
     else if (k === 'e' && st.phase === 'main') {
       this.mode = 'none';
@@ -1122,6 +1306,13 @@ export class App {
       this.renderHighlights();
     }
   }
+}
+
+/** Limit each count in `c` to what `max` holds. */
+function clampTo(c: Partial<ResourceCounts>, max: ResourceCounts): Partial<ResourceCounts> {
+  const out: Partial<ResourceCounts> = {};
+  for (const r of RESOURCES) if (c[r]) out[r] = Math.min(c[r]!, max[r]);
+  return out;
 }
 
 function cap(s: string) {

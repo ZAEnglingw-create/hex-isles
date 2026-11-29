@@ -91,7 +91,7 @@ kbd { font-size: 10px; opacity: .6; border: 1px solid currentColor; border-radiu
 
 .bottombar { display: grid; grid-template-columns: auto auto 1fr; gap: 14px; align-items: center; padding: 8px 12px; background: #0b1622; border-top: 1px solid var(--line); }
 .hand { display: flex; gap: 6px; }
-.rcard { width: 64px; height: 78px; border-radius: 9px; background: linear-gradient(160deg, color-mix(in srgb, var(--rc) 55%, #fff) 0%, var(--rc) 100%); border: 2px solid rgba(255,255,255,.35); display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; box-shadow: 0 3px 8px rgba(0,0,0,.35); transition: transform .2s, opacity .2s; }
+.rcard { width: 70px; height: 92px; border-radius: 9px; background: linear-gradient(160deg, color-mix(in srgb, var(--rc) 55%, #fff) 0%, var(--rc) 100%); border: 2px solid rgba(255,255,255,.35); display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; box-shadow: 0 3px 8px rgba(0,0,0,.35); transition: transform .2s, opacity .2s; }
 .rcard .rname { font-size: 10px; color: #1b1b1b; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
 .rcard .rcount { position: absolute; top: -8px; right: -8px; background: #0b1622; border: 2px solid var(--rc); border-radius: 99px; min-width: 24px; height: 24px; display: grid; place-items: center; font-weight: 700; }
 .rcard.empty { opacity: .35; }
@@ -110,9 +110,9 @@ kbd { font-size: 10px; opacity: .6; border: 1px solid currentColor; border-radiu
 .cost i { font-style: normal; font-size: 10px; margin-left: -2px; }
 
 /* ---------- Board effects ---------- */
-.drop-in { animation: dropIn .45s cubic-bezier(.2,1.4,.4,1) both; transform-box: fill-box; transform-origin: center; }
+.drop-in { animation: dropIn calc(.5s * var(--anim, 1)) cubic-bezier(.2,1.4,.4,1) both; transform-box: fill-box; transform-origin: center; }
 @keyframes dropIn { from { transform: scale(1.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-.robber { transition: transform .7s cubic-bezier(.45,0,.2,1); }
+.robber { transition: transform calc(.7s * var(--anim, 1)) cubic-bezier(.45,0,.2,1); }
 .hl { cursor: pointer; }
 .hl .ring { animation: hlPulse 1.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 .hl:hover .ring { fill-opacity: .85; }
@@ -179,3 +179,29 @@ kbd { font-size: 10px; opacity: .6; border: 1px solid currentColor; border-radiu
   .bottombar { grid-template-columns: 1fr; }
   .actions { justify-content: flex-start; }
 }
+
+/* ---------- 3D view ---------- */
+.board .board-svg { transition: transform .7s cubic-bezier(.3,.1,.2,1); transform-origin: 50% 58%; }
+.board.tilt .board-svg { transform: perspective(1500px) rotateX(26deg) scale(1.02) translateY(-1%); }
+.board-wrap::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 40%, transparent 55%, rgba(0,0,0,.35) 100%); }
+
+/* ---------- speed / pause ---------- */
+.speedctl { display: flex; align-items: center; gap: 6px; margin-right: 6px; }
+.small-seg button { padding: 3px 8px; font-size: 12px; }
+#pause.on { border-color: var(--accent); color: var(--accent); }
+.paused-tag { background: var(--accent); color: #2a1c05; font-weight: 700; border-radius: 6px; padding: 1px 8px; margin-right: 6px; }
+
+/* ---------- trading ---------- */
+.counter { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; color: #ffd98a; }
+.mini-res { display: inline-flex; align-items: center; gap: 1px; font-weight: 700; }
+.resp-btns { margin-left: auto; display: flex; gap: 6px; }
+.resp { flex-wrap: wrap; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.rcard { background: linear-gradient(160deg, color-mix(in srgb, var(--rc) 35%, #fff) 0%, color-mix(in srgb, var(--rc) 70%, #fff) 45%, var(--rc) 100%); box-shadow: 0 4px 10px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.6), inset 0 -3px 0 rgba(0,0,0,.15); }
+.rcard svg { filter: drop-shadow(0 2px 2px rgba(0,0,0,.3)); }
+.pick svg { flex: none; }
+
+/* ---------- speed drag bar ---------- */
+.speed-slider { display: inline-flex; align-items: center; gap: 6px; }
+.speed-slider input[type=range] { width: 130px; accent-color: var(--accent); padding: 0; border: none; background: transparent; cursor: pointer; }
+.speed-val { min-width: 62px; font-size: 12px; color: var(--accent); font-weight: 600; }
+.board.tilt .board-svg { transform: perspective(1500px) rotateX(26deg) scale(0.97) translateY(1%); }

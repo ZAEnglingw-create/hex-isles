@@ -4,15 +4,16 @@ import type { Board, GameState } from '../engine/types';
 import { RESOURCES } from '../engine/types';
 import {
   cityShape,
+  ensureGlobalDefs,
   harborBadge,
   hexPoints,
   numberToken,
   resourceIcon,
   RESOURCE_COLORS,
+  roadShape,
   robberShape,
   settlementShape,
-  svgDefs,
-  terrainArt,
+  tileSvg,
 } from './art';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -38,8 +39,8 @@ export class BoardView {
     const h = Math.max(...ys) + pad - minY;
     this.svg.setAttribute('viewBox', `${minX} ${minY} ${w} ${h}`);
     this.svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-    this.svg.innerHTML = svgDefs();
-    for (const name of ['tiles', 'harbors', 'tokens', 'roads', 'buildings', 'robber', 'fx', 'highlights']) {
+    ensureGlobalDefs();
+    for (const name of ['sea', 'tiles', 'harbors', 'tokens', 'roads', 'buildings', 'robber', 'fx', 'highlights']) {
       const g = document.createElementNS(NS, 'g');
       g.setAttribute('class', `layer-${name}`);
       this.svg.appendChild(g);
@@ -56,29 +57,38 @@ export class BoardView {
 
   private drawStatic() {
     const { board } = this;
+    let sea = '';
     let tiles = '';
     let tokens = '';
-    for (const h of board.hexes) {
-      const isSea = h.terrain === 'sea';
-      tiles += `<g transform="translate(${h.x} ${h.y})" data-hex="${h.id}" class="hex ${isSea ? 'sea' : 'land'}">
-        <polygon points="${hexPoints(isSea ? 1.02 : 0.985)}" fill="url(#g-${h.terrain})" stroke="${isSea ? '#1e5f8f' : '#f3e6c4'}" stroke-width="${isSea ? 0.02 : 0.045}"/>
-        ${terrainArt(h.terrain, (h.q * 7 + h.r * 13 + 100) % 6)}
-      </g>`;
+    // draw land back-to-front so each tile's thickness is covered by the tile below it
+    const land = board.hexes.filter((h) => h.terrain !== 'sea').sort((a, b) => a.y - b.y || a.x - b.x);
+    for (const h of board.hexes.filter((x) => x.terrain === 'sea')) {
+      sea += `<g transform="translate(${h.x} ${h.y})" data-hex="${h.id}" class="hex sea">${tileSvg('sea', h.id)}</g>`;
+    }
+    for (const h of land) {
+      tiles += `<g transform="translate(${h.x} ${h.y})" data-hex="${h.id}" class="hex land">${tileSvg(h.terrain, h.q * 31 + h.r * 17 + 500)}</g>`;
       if (h.number) tokens += `<g transform="translate(${h.x} ${h.y})">${numberToken(h.number)}</g>`;
     }
+    this.layers.sea.innerHTML = sea;
     this.layers.tiles.innerHTML = tiles;
+    this.layers.tiles.setAttribute('filter', 'url(#f-island)');
     this.layers.tokens.innerHTML = tokens;
     let harbors = '';
     for (const hb of board.harbors) {
-      const sea = board.hexes[hb.hex];
+      const seaHex = board.hexes[hb.hex];
       const edge = board.edges[hb.edge];
-      const bx = sea.x + (edge.x - sea.x) * 0.38;
-      const by = sea.y + (edge.y - sea.y) * 0.38;
+      const bx = seaHex.x + (edge.x - seaHex.x) * 0.38;
+      const by = seaHex.y + (edge.y - seaHex.y) * 0.38;
       for (const v of edge.v) {
         const vx = board.vertices[v].x;
         const vy = board.vertices[v].y;
-        harbors += `<line x1="${vx}" y1="${vy}" x2="${bx}" y2="${by}" stroke="#7a5a32" stroke-width="0.07" stroke-linecap="round"/>
-          <line x1="${vx}" y1="${vy}" x2="${bx}" y2="${by}" stroke="#c49a5a" stroke-width="0.04" stroke-dasharray="0.06 0.03"/>`;
+        const ang = (Math.atan2(by - vy, bx - vx) * 180) / Math.PI;
+        const len = Math.hypot(bx - vx, by - vy);
+        harbors += `<g transform="translate(${vx} ${vy}) rotate(${ang})">
+          <rect x="0" y="-0.02" width="${len}" height="0.09" fill="#3d2a14" opacity="0.5" transform="translate(0 0.03)"/>
+          <rect x="0" y="-0.045" width="${len}" height="0.09" rx="0.015" fill="url(#g-plank)" stroke="#5a3d1c" stroke-width="0.012"/>
+          ${Array.from({ length: Math.floor(len / 0.07) }, (_, i) => `<line x1="${0.05 + i * 0.07}" y1="-0.045" x2="${0.05 + i * 0.07}" y2="0.045" stroke="#5a3d1c" stroke-width="0.01"/>`).join('')}
+        </g>`;
       }
       const label = hb.type === 'any' ? '3:1' : '2:1';
       const color = hb.type === 'any' ? null : RESOURCE_COLORS[hb.type];
@@ -95,10 +105,7 @@ export class BoardView {
     for (const [e, owner] of Object.entries(state.roads)) {
       const edge = board.edges[Number(e)];
       wanted.set(`road-${e}-${owner}`, () => {
-        const g = this.el(
-          `<g transform="translate(${edge.x} ${edge.y}) rotate(${edge.angle})"><g class="piece"><rect x="-0.34" y="-0.065" width="0.68" height="0.13" rx="0.05" fill="${this.colors[owner]}" stroke="#1d1d1d" stroke-width="0.03" filter="url(#f-shadow)"/></g></g>`,
-        );
-        return g;
+        return this.el(`<g transform="translate(${edge.x} ${edge.y})"><g class="piece">${roadShape(this.colors[owner], edge.angle)}</g></g>`);
       });
     }
     for (const [v, b] of Object.entries(state.buildings)) {
@@ -180,7 +187,13 @@ export class BoardView {
     return { x: p.x, y: p.y };
   }
 
+  /** Uses the rendered element so it stays correct when the board is tilted in 3D. */
   hexCenter(id: number) {
+    const el = this.svg.querySelector(`[data-hex="${id}"]`);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
     const h = this.board.hexes[id];
     return this.screenPoint(h.x, h.y);
   }

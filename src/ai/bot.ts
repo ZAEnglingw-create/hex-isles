@@ -769,3 +769,63 @@ export function candidateMoves(board: Board, state: GameState, pid: number, mem:
   }
   return [];
 }
+
+/**
+ * When a bot would decline a trade, propose an alternative it *would* accept.
+ * All counts are from the bot's perspective: `give` = cards the bot hands over,
+ * `get` = cards the bot receives. Returns null when no reasonable alternative exists.
+ */
+export function botCounterOffer(
+  board: Board,
+  state: GameState,
+  pid: number,
+  proposer: number,
+  give: Partial<ResourceCounts>,
+  get: Partial<ResourceCounts>,
+  mem: BotMemory,
+): { give: Partial<ResourceCounts>; get: Partial<ResourceCounts> } | null {
+  const me = state.players[pid];
+  const c = makeCtx(board, state, pid, mem.rng);
+  const goal = buildGoals(c)[0];
+  const vals = resourceValues(c, goal?.cost ?? {});
+  const has = (g: Partial<ResourceCounts>) => RESOURCES.every((r) => (g[r] ?? 0) <= me.resources[r]);
+  const proposerHand = handSize(state.players[proposer]);
+  const likelyHas = (g: Partial<ResourceCounts>) => {
+    const need = totalCards(g);
+    if (need > proposerHand) return false;
+    // public card-count estimate (what any player at the table could work out)
+    return RESOURCES.every((r) => (g[r] ?? 0) <= Math.max(1, Math.round(state.estimates[proposer][r] + 0.4)));
+  };
+  const ok = (g: Partial<ResourceCounts>, w: Partial<ResourceCounts>) =>
+    totalCards(g) > 0 &&
+    totalCards(w) > 0 &&
+    RESOURCES.every((r) => !((g[r] ?? 0) > 0 && (w[r] ?? 0) > 0)) &&
+    has(g) &&
+    likelyHas(w) &&
+    botAcceptsTrade(board, state, pid, proposer, g, w, mem);
+  const candidates: { give: Partial<ResourceCounts>; get: Partial<ResourceCounts> }[] = [];
+  // 1) ask for one extra card, most wanted first
+  const wanted = RESOURCES.filter((r) => !(give[r] ?? 0)).sort((a, b) => vals[b] - vals[a]);
+  for (const r of wanted) candidates.push({ give: { ...give }, get: { ...get, [r]: (get[r] ?? 0) + 1 } });
+  // 2) give one card fewer
+  for (const r of RESOURCES) {
+    if ((give[r] ?? 0) > 0 && totalCards(give) > 1) candidates.push({ give: { ...give, [r]: give[r]! - 1 }, get: { ...get } });
+  }
+  // 3) swap what the bot gives for something it can spare more easily
+  const spare = RESOURCES.filter((r) => me.resources[r] > (goal?.cost[r] ?? 0) && !(get[r] ?? 0)).sort((a, b) => vals[a] - vals[b]);
+  const n = totalCards(give);
+  for (const r of spare) candidates.push({ give: { [r]: n }, get: { ...get } });
+  // 4) ask for two extra cards
+  for (const r of wanted) for (const r2 of wanted) candidates.push({ give: { ...give }, get: { ...get, [r]: (get[r] ?? 0) + 1, [r2]: (get[r2] ?? 0) + 1 } });
+  const key = (x: { give: Partial<ResourceCounts>; get: Partial<ResourceCounts> }) => JSON.stringify([x.give, x.get]);
+  const original = key({ give, get });
+  for (const cand of candidates) {
+    for (const r of RESOURCES) {
+      if (!cand.give[r]) delete cand.give[r];
+      if (!cand.get[r]) delete cand.get[r];
+    }
+    if (key(cand) === original) continue;
+    if (ok(cand.give, cand.get)) return cand;
+  }
+  return null;
+}
