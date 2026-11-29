@@ -1,6 +1,9 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Unreleased (next: Ver9)
+- Seafarers computer players: they plan land-and-sea routes, value island bonuses and gold fields, choose the robber or the pirate, pick gold resources and take starting ships. They aren't playable from the start screen yet; that is step 3. See docs/next-steps.md.
+
 ## Ver8
 - **Trade offers you can pay:** computer players' offers, counter-offers and "What do you want?" answers are only shown when you hold the cards they ask for. The computer players still never see your hand.
 - **No shadows under the dice** (thrown and tray dice).
