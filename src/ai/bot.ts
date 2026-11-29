@@ -783,6 +783,8 @@ export function botCounterOffer(
   give: Partial<ResourceCounts>,
   get: Partial<ResourceCounts>,
   mem: BotMemory,
+  /** Extra filter from the table (e.g. only offers the other player can actually pay). */
+  acceptable?: (give: Partial<ResourceCounts>, get: Partial<ResourceCounts>) => boolean,
 ): { give: Partial<ResourceCounts>; get: Partial<ResourceCounts> } | null {
   const me = state.players[pid];
   const c = makeCtx(board, state, pid, mem.rng);
@@ -802,6 +804,7 @@ export function botCounterOffer(
     RESOURCES.every((r) => !((g[r] ?? 0) > 0 && (w[r] ?? 0) > 0)) &&
     has(g) &&
     likelyHas(w) &&
+    (!acceptable || acceptable(g, w)) &&
     botAcceptsTrade(board, state, pid, proposer, g, w, mem);
   const candidates: { give: Partial<ResourceCounts>; get: Partial<ResourceCounts> }[] = [];
   // 1) ask for one extra card, most wanted first

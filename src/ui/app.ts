@@ -749,6 +749,8 @@ export class App {
     let deal: { partner: number; give: Partial<ResourceCounts>; get: Partial<ResourceCounts> } | null = null;
     for (const o of mv.to) {
       if (o === this.human) {
+        // never show an offer the human cannot pay (the bot is not told why)
+        if (!this.humanCanPay(mv.get)) continue;
         const res = await this.askOffer(pid, mv.give, mv.get);
         if (res) {
           deal = { partner: o, ...res };
@@ -1431,7 +1433,7 @@ export class App {
         if (has) {
           // if the human already put some cards on the table, see if that is enough first
           if (totalCards(offered) > 0 && botAcceptsTrade(this.board, this.state, p.id, this.human, w, offered, this.mems[p.id])) quote = { give: w, get: offered };
-          else quote = botCounterOffer(this.board, this.state, p.id, this.human, w, {}, this.mems[p.id]);
+          else quote = botCounterOffer(this.board, this.state, p.id, this.human, w, {}, this.mems[p.id], (_bg, bw) => this.humanCanPay(bw));
         }
         const humanCanPay = quote && RESOURCES.every((r) => (quote!.get[r] ?? 0) <= me.resources[r]);
         const row = h(`<div class="resp">${this.avatarOf(p.id, 30)}<b>${esc(p.name)}</b>
@@ -1463,7 +1465,7 @@ export class App {
         const has = RESOURCES.every((r) => p.resources[r] >= w[r]);
         const ok = has && botAcceptsTrade(this.board, this.state, p.id, this.human, w, g, this.mems[p.id]);
         // a bot that declines may propose an alternative (bot perspective: give/get)
-        const counter = ok ? null : botCounterOffer(this.board, this.state, p.id, this.human, has ? w : clampTo(w, p.resources), g, this.mems[p.id]);
+        const counter = ok ? null : botCounterOffer(this.board, this.state, p.id, this.human, has ? w : clampTo(w, p.resources), g, this.mems[p.id], (_bg, bw) => this.humanCanPay(bw));
         const humanCanPay = counter && RESOURCES.every((r) => (counter.get[r] ?? 0) <= me.resources[r]);
         const row = h(`<div class="resp">${this.avatarOf(p.id, 30)}<b>${esc(p.name)}</b>
           ${
@@ -1489,6 +1491,12 @@ export class App {
         out.appendChild(row);
       }
     });
+  }
+
+  /** True when the human holds at least these cards. */
+  private humanCanPay(c: Partial<ResourceCounts>): boolean {
+    const me = this.state.players[this.human];
+    return RESOURCES.every((r) => (c[r] ?? 0) <= me.resources[r]);
   }
 
   private cardList(c: Partial<ResourceCounts>): string {
@@ -1558,7 +1566,7 @@ export class App {
             finish({ give: humanGet, get: humanGive });
             return;
           }
-          const alt = rounds < 3 ? botCounterOffer(this.board, this.state, from, this.human, clampTo(humanGet, p.resources), humanGive, this.mems[from]) : null;
+          const alt = rounds < 3 ? botCounterOffer(this.board, this.state, from, this.human, clampTo(humanGet, p.resources), humanGive, this.mems[from], (_bg, bw) => this.humanCanPay(bw)) : null;
           if (alt) showOffer(alt.give, alt.get, 'rejects that, but suggests');
           else {
             const res = $('#cres', m);

@@ -68,6 +68,13 @@ export interface HarborDef {
   type: HarborType;
 }
 
+/** Seafarers settings for a board. Absent on base-game boards (all Seafarers rules off). */
+export interface SeafarersRules {
+  islandBonusVP: number; // VP for your first settlement on each island that is not one of your home islands
+  setupIslands: number[] | null; // island ids where starting settlements may go (null = anywhere)
+  pirateStart: number; // sea hex id
+}
+
 export interface Board {
   hexes: Hex[];
   vertices: Vertex[];
@@ -77,6 +84,7 @@ export interface Board {
   scenarioId: string;
   scenarioName: string;
   vpToWin: number;
+  seafarers?: SeafarersRules;
 }
 
 export type DevCardType = 'knight' | 'victoryPoint' | 'roadBuilding' | 'yearOfPlenty' | 'monopoly';
@@ -106,6 +114,7 @@ export interface Player extends PlayerConfig {
   roadsLeft: number;
   settlementsLeft: number;
   citiesLeft: number;
+  shipsLeft?: number; // Seafarers
   playedDevThisTurn: boolean;
   longestRoad: number; // current computed length
 }
@@ -124,6 +133,7 @@ export type Phase =
   | 'steal'
   | 'main'
   | 'roadBuilding'
+  | 'gold' // Seafarers: players choose resources from gold fields
   | 'gameOver';
 
 /** Public estimate of each player's hand, maintained from public events only (card counting). */
@@ -140,8 +150,11 @@ export interface LogEntry {
 export type GameEvent =
   | { type: 'produce'; player: number; resource: Resource; amount: number; hex: number }
   | { type: 'roll'; dice: [number, number] }
-  | { type: 'build'; what: 'road' | 'settlement' | 'city'; player: number; at: number }
+  | { type: 'build'; what: 'road' | 'settlement' | 'city' | 'ship'; player: number; at: number }
+  | { type: 'shipMoved'; player: number; from: number; to: number }
+  | { type: 'islandBonus'; player: number; vp: number }
   | { type: 'robber'; hex: number }
+  | { type: 'pirate'; hex: number }
   | { type: 'steal'; thief: number; victim: number; resource: Resource | null }
   | { type: 'devBought'; player: number }
   | { type: 'devPlayed'; player: number; card: DevCardType }
@@ -157,6 +170,7 @@ export interface GameStats {
   produced: number[]; // cards received from production, per player
   blocked: number[]; // cards a player did not receive because the robber sat on the hex
   robberMoves: { by: number; hex: number; turn: number; knight: boolean }[];
+  pirateMoves?: { by: number; hex: number; turn: number; knight: boolean }[];
   steals: number[][]; // [thief][victim]
   discarded: number[]; // cards lost to 7s
 }
@@ -189,13 +203,23 @@ export interface GameState {
   vpToWin: number;
   tradesThisTurn: number;
   stats?: GameStats;
+  // ---- Seafarers ----
+  ships?: Record<number, number>; // edge id -> owner
+  pirateHex?: number | null;
+  pendingGold?: Record<number, number>; // player -> number of free resources to choose
+  phaseAfterGold?: Phase;
+  shipMovedThisTurn?: boolean;
+  shipsBuiltThisTurn?: number[]; // edges of ships built this turn (cannot move them)
+  homeIslands?: number[][]; // per player: islands of their starting settlements
+  bonusIslands?: number[][]; // per player: islands that already earned the bonus
+  specialVP?: number[]; // per player: island bonus points
   gameId?: string; // unique id set by the app (used to record each finished game once)
   robberByKnight?: boolean;
 }
 
 export type Action =
   | { type: 'placeSettlement'; vertex: number }
-  | { type: 'placeRoad'; edge: number }
+  | { type: 'placeRoad'; edge: number; ship?: boolean }
   | { type: 'buildRoad'; edge: number }
   | { type: 'buildSettlement'; vertex: number }
   | { type: 'buildCity'; vertex: number }
@@ -211,10 +235,15 @@ export type Action =
   | { type: 'bankTrade'; give: Resource; get: Resource; count?: number }
   | { type: 'playerTrade'; partner: number; give: Partial<ResourceCounts>; get: Partial<ResourceCounts> }
   | { type: 'endRoadBuilding' }
+  | { type: 'buildShip'; edge: number }
+  | { type: 'moveShip'; from: number; to: number }
+  | { type: 'movePirate'; hex: number }
+  | { type: 'chooseGold'; player: number; cards: Partial<ResourceCounts> }
   | { type: 'endTurn' };
 
-export const COSTS: Record<'road' | 'settlement' | 'city' | 'dev', Partial<ResourceCounts>> = {
+export const COSTS: Record<'road' | 'settlement' | 'city' | 'dev' | 'ship', Partial<ResourceCounts>> = {
   road: { brick: 1, lumber: 1 },
+  ship: { lumber: 1, wool: 1 },
   settlement: { brick: 1, lumber: 1, wool: 1, grain: 1 },
   city: { grain: 2, ore: 3 },
   dev: { ore: 1, wool: 1, grain: 1 },

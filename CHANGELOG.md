@@ -1,6 +1,17 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver8
+- **Trade offers you can pay:** computer players' offers, counter-offers and "What do you want?" answers are only shown when you hold the cards they ask for. The computer players still never see your hand.
+- **No shadows under the dice** (thrown and tray dice).
+- **Seafarers rules engine (not playable yet):**
+  - Ships: built for lumber + wool; they connect to ships and buildings but never to roads, can't sail past an opponent's building, and one can be moved per turn if it has an open end and wasn't built that turn.
+  - Gold fields: choose your resource.
+  - Pirate: moved instead of the robber on a 7 or Knight; steals from ship owners and blocks ships around it.
+  - Longest Trade Route: roads and ships join only at your own building.
+  - Island bonus VP, starting on the main island, a ship instead of a road at setup, and Road Building placing ships.
+  - Covered by 11 new rule tests on the official *Heading for New Shores* map. Playable scenarios and computer players that sail come next.
+
 ## Ver7
 - **Player pieces stand out:** settlements, cities and roads are larger and have a white-and-dark outline, so their colour shows clearly on every tile.
 - **Zoom with the mouse wheel:** scroll over the board to zoom in toward the pointer, drag to move around while zoomed, and press **Reset view** to see the whole island again.

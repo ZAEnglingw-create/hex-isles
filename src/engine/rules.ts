@@ -51,6 +51,7 @@ export function createGame(board: Board, configs: PlayerConfig[], opts: GameOpti
     citiesLeft: (opts.pieces ?? STANDARD_PIECES).cities,
     playedDevThisTurn: false,
     longestRoad: 0,
+    ...(board.seafarers ? { shipsLeft: 15 } : {}),
   }));
   return {
     players,
@@ -80,6 +81,18 @@ export function createGame(board: Board, configs: PlayerConfig[], opts: GameOpti
     vpToWin: opts.vpToWin ?? board.vpToWin,
     tradesThisTurn: 0,
     stats: emptyStats(players.length),
+    ...(board.seafarers
+      ? {
+          ships: {},
+          pirateHex: board.seafarers.pirateStart,
+          pendingGold: {},
+          shipMovedThisTurn: false,
+          shipsBuiltThisTurn: [],
+          homeIslands: players.map(() => []),
+          bonusIslands: players.map(() => []),
+          specialVP: players.map(() => 0),
+        }
+      : {}),
   };
 }
 
@@ -100,14 +113,95 @@ export function isSetupPhase(state: GameState): boolean {
   return state.phase === 'setupSettlement' || state.phase === 'setupRoad';
 }
 
+/** Island id of a building spot (-1 if it touches no land). */
+export function vertexIsland(board: Board, v: number): number {
+  for (const h of board.vertices[v].hexes) if (board.hexes[h].terrain !== 'sea') return board.hexes[h].island;
+  return -1;
+}
+
+function edgeFree(state: GameState, e: number): boolean {
+  return state.roads[e] === undefined && state.ships?.[e] === undefined;
+}
+
+/** Edges of the hex the pirate is on: ships cannot be built, moved to or moved from there. */
+function pirateEdges(board: Board, state: GameState): Set<number> {
+  return state.pirateHex === null || state.pirateHex === undefined ? new Set() : new Set(board.hexes[state.pirateHex].edges);
+}
+
 export function legalSetupSettlements(board: Board, state: GameState): number[] {
-  return board.vertices.filter((v) => v.land && distanceRuleOk(board, state, v.id)).map((v) => v.id);
+  const islands = board.seafarers?.setupIslands;
+  return board.vertices
+    .filter((v) => v.land && distanceRuleOk(board, state, v.id) && (!islands || islands.includes(vertexIsland(board, v.id))))
+    .map((v) => v.id);
 }
 
 export function legalSetupRoads(board: Board, state: GameState): number[] {
   const v = state.setupLastSettlement;
   if (v === null) return [];
-  return board.vertices[v].edges.filter((e) => board.edges[e].land && state.roads[e] === undefined);
+  return board.vertices[v].edges.filter((e) => board.edges[e].land && edgeFree(state, e));
+}
+
+/** Seafarers: a coastal starting settlement may take a ship instead of a road. */
+export function legalSetupShips(board: Board, state: GameState): number[] {
+  const v = state.setupLastSettlement;
+  if (v === null || !board.seafarers) return [];
+  const pe = pirateEdges(board, state);
+  return board.vertices[v].edges.filter((e) => board.edges[e].sea && edgeFree(state, e) && !pe.has(e));
+}
+
+function shipConnects(board: Board, state: GameState, pid: number, edge: number): boolean {
+  for (const v of board.edges[edge].v) {
+    const b = state.buildings[v];
+    if (b && b.owner === pid) return true;
+    if (b && b.owner !== pid) continue; // cannot sail past an opponent's building
+    for (const e of board.vertices[v].edges) if (e !== edge && state.ships?.[e] === pid) return true;
+  }
+  return false;
+}
+
+/** Seafarers: edges where `pid` may build a ship now. */
+export function legalShips(board: Board, state: GameState, pid: number, ignoreSupply = false): number[] {
+  if (!board.seafarers || (!ignoreSupply && (state.players[pid].shipsLeft ?? 0) <= 0)) return [];
+  const pe = pirateEdges(board, state);
+  return board.edges.filter((e) => e.sea && edgeFree(state, e.id) && !pe.has(e.id) && shipConnects(board, state, pid, e.id)).map((e) => e.id);
+}
+
+/** A ship end is open when none of the owner's ships or buildings touch it there. */
+function shipEndOpen(board: Board, state: GameState, pid: number, edge: number, v: number): boolean {
+  if (state.buildings[v]?.owner === pid) return false;
+  return !board.vertices[v].edges.some((e) => e !== edge && state.ships?.[e] === pid);
+}
+
+/** Seafarers: ships `pid` may move this turn (one move per turn, open end, not built this turn). */
+export function movableShips(board: Board, state: GameState, pid: number): number[] {
+  if (!board.seafarers || state.shipMovedThisTurn || state.phase !== 'main' || state.current !== pid) return [];
+  const pe = pirateEdges(board, state);
+  const built = new Set(state.shipsBuiltThisTurn ?? []);
+  return Object.entries(state.ships ?? {})
+    .filter(([e, o]) => o === pid && !built.has(Number(e)) && !pe.has(Number(e)))
+    .map(([e]) => Number(e))
+    .filter((e) => board.edges[e].v.some((v) => shipEndOpen(board, state, pid, e, v)));
+}
+
+/** Destinations for moving the ship on `from` (placement rules apply with the ship lifted). */
+export function shipMoveTargets(board: Board, state: GameState, pid: number, from: number): number[] {
+  const ships = { ...(state.ships ?? {}) };
+  delete ships[from];
+  return legalShips(board, { ...state, ships }, pid, true).filter((e) => e !== from);
+}
+
+export function legalPirateHexes(board: Board, state: GameState): number[] {
+  if (!board.seafarers) return [];
+  return board.hexes.filter((h) => h.terrain === 'sea' && h.id !== state.pirateHex).map((h) => h.id);
+}
+
+export function shipOwnersOnHex(board: Board, state: GameState, hex: number): number[] {
+  const set = new Set<number>();
+  for (const e of board.hexes[hex].edges) {
+    const o = state.ships?.[e];
+    if (o !== undefined) set.add(o);
+  }
+  return [...set];
 }
 
 function roadConnects(board: Board, state: GameState, pid: number, edge: number): boolean {
@@ -122,13 +216,13 @@ function roadConnects(board: Board, state: GameState, pid: number, edge: number)
 
 export function legalRoads(board: Board, state: GameState, pid: number): number[] {
   if (state.players[pid].roadsLeft <= 0) return [];
-  return board.edges.filter((e) => e.land && state.roads[e.id] === undefined && roadConnects(board, state, pid, e.id)).map((e) => e.id);
+  return board.edges.filter((e) => e.land && edgeFree(state, e.id) && roadConnects(board, state, pid, e.id)).map((e) => e.id);
 }
 
 export function legalSettlements(board: Board, state: GameState, pid: number): number[] {
   if (state.players[pid].settlementsLeft <= 0) return [];
   return board.vertices
-    .filter((v) => v.land && distanceRuleOk(board, state, v.id) && v.edges.some((e) => state.roads[e] === pid))
+    .filter((v) => v.land && distanceRuleOk(board, state, v.id) && v.edges.some((e) => state.roads[e] === pid || state.ships?.[e] === pid))
     .map((v) => v.id);
 }
 
@@ -169,6 +263,7 @@ export function publicVP(state: GameState, pid: number): number {
   for (const b of Object.values(state.buildings)) if (b.owner === pid) vp += b.type === 'city' ? 2 : 1;
   if (state.longestRoadOwner === pid) vp += 2;
   if (state.largestArmyOwner === pid) vp += 2;
+  vp += state.specialVP?.[pid] ?? 0;
   return vp;
 }
 
@@ -194,23 +289,30 @@ export function playableDevCards(state: GameState, pid: number): DevCardType[] {
   return [...set];
 }
 
-/** Longest single trail of `pid`'s roads; opponent buildings break the trail. */
+/**
+ * Longest single trail of `pid`'s roads (and, in Seafarers, ships). Opponent buildings break the
+ * trail; a road and a ship only join where `pid` has a building between them.
+ */
 export function longestRoadLength(board: Board, state: GameState, pid: number): number {
-  const myEdges = board.edges.filter((e) => state.roads[e.id] === pid);
+  const kind = (e: number): 'road' | 'ship' | null => (state.roads[e] === pid ? 'road' : state.ships?.[e] === pid ? 'ship' : null);
+  const myEdges = board.edges.filter((e) => kind(e.id) !== null);
   if (myEdges.length === 0) return 0;
   const visited = new Set<number>();
   const blocked = (v: number) => {
     const b = state.buildings[v];
     return !!b && b.owner !== pid;
   };
-  const dfs = (v: number): number => {
+  const ownBuilding = (v: number) => state.buildings[v]?.owner === pid;
+  const dfs = (v: number, last: 'road' | 'ship' | null): number => {
     let best = 0;
     for (const e of board.vertices[v].edges) {
-      if (state.roads[e] !== pid || visited.has(e)) continue;
+      const k = kind(e);
+      if (!k || visited.has(e)) continue;
+      if (last && k !== last && !ownBuilding(v)) continue;
       const [a, b] = board.edges[e].v;
       const other = a === v ? b : a;
       visited.add(e);
-      const len = 1 + (blocked(other) ? 0 : dfs(other));
+      const len = 1 + (blocked(other) ? 0 : dfs(other, k));
       visited.delete(e);
       if (len > best) best = len;
     }
@@ -219,7 +321,7 @@ export function longestRoadLength(board: Board, state: GameState, pid: number): 
   let best = 0;
   const starts = new Set<number>();
   for (const e of myEdges) for (const v of e.v) starts.add(v);
-  for (const v of starts) best = Math.max(best, dfs(v));
+  for (const v of starts) best = Math.max(best, dfs(v, null));
   return best;
 }
 
@@ -357,6 +459,16 @@ export function statsOf(s: GameState): GameStats {
 
 function produce(board: Board, s: GameState, roll: number) {
   const st = statsOf(s);
+  // Seafarers gold fields: each building owes free resources of the owner's choice
+  for (const h of board.hexes) {
+    if (h.terrain !== 'gold' || h.number !== roll || h.id === s.robberHex) continue;
+    for (const v of h.vertices) {
+      const b = s.buildings[v];
+      if (!b) continue;
+      s.pendingGold ??= {};
+      s.pendingGold[b.owner] = (s.pendingGold[b.owner] ?? 0) + (b.type === 'city' ? 2 : 1);
+    }
+  }
   // production blocked by the robber
   const rh = board.hexes[s.robberHex];
   if (rh && rh.number === roll && TERRAIN_RESOURCE[rh.terrain]) {
@@ -417,8 +529,8 @@ function beginRobber(board: Board, s: GameState, returnPhase: GameState['phase']
   s.phase = 'robber';
 }
 
-function finishRobberMove(board: Board, s: GameState) {
-  const cands = playersOnHex(board, s, s.robberHex).filter((p) => p !== s.current && handSize(s.players[p]) > 0);
+function finishRobberMove(board: Board, s: GameState, owners: number[] = playersOnHex(board, s, s.robberHex)) {
+  const cands = owners.filter((p) => p !== s.current && handSize(s.players[p]) > 0);
   if (cands.length === 0) {
     s.phase = s.phaseAfterRobber;
   } else if (cands.length === 1) {
@@ -468,7 +580,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
   s.events = [];
   const pid = s.current;
   const me = s.players[pid];
-  if (action.type !== 'discard') assert(actor === pid, 'Not your turn');
+  if (action.type !== 'discard' && action.type !== 'chooseGold') assert(actor === pid, 'Not your turn');
 
   switch (action.type) {
     case 'placeSettlement': {
@@ -477,6 +589,10 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       s.buildings[action.vertex] = { owner: pid, type: 'settlement' };
       me.settlementsLeft--;
       s.setupLastSettlement = action.vertex;
+      if (board.seafarers) {
+        const isl = vertexIsland(board, action.vertex);
+        if (!s.homeIslands![pid].includes(isl)) s.homeIslands![pid].push(isl);
+      }
       s.events.push({ type: 'build', what: 'settlement', player: pid, at: action.vertex });
       const second = s.setupOrder.length <= s.players.length;
       if (second) {
@@ -490,16 +606,30 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
           }
         }
         log(s, `${me.name} places a second settlement${Object.keys(got).length ? ` and receives ${fmt(got)}` : ''}.`, 'build');
+        const gold = board.vertices[action.vertex].hexes.filter((h) => board.hexes[h].terrain === 'gold').length;
+        if (gold) {
+          s.pendingGold = { [pid]: gold };
+          s.phaseAfterGold = 'setupRoad';
+          s.phase = 'gold';
+          break;
+        }
       } else log(s, `${me.name} places a settlement.`, 'build');
       s.phase = 'setupRoad';
       break;
     }
     case 'placeRoad': {
       assert(s.phase === 'setupRoad', 'Not in setup');
-      assert(legalSetupRoads(board, s).includes(action.edge), 'Road must touch the settlement just placed');
-      s.roads[action.edge] = pid;
-      me.roadsLeft--;
-      s.events.push({ type: 'build', what: 'road', player: pid, at: action.edge });
+      if (action.ship) {
+        assert(legalSetupShips(board, s).includes(action.edge), 'Ship must touch the settlement just placed, on a sea edge');
+        s.ships![action.edge] = pid;
+        me.shipsLeft = (me.shipsLeft ?? 15) - 1;
+        s.events.push({ type: 'build', what: 'ship', player: pid, at: action.edge });
+      } else {
+        assert(legalSetupRoads(board, s).includes(action.edge), 'Road must touch the settlement just placed');
+        s.roads[action.edge] = pid;
+        me.roadsLeft--;
+        s.events.push({ type: 'build', what: 'road', player: pid, at: action.edge });
+      }
       s.setupOrder.shift();
       s.setupLastSettlement = null;
       if (s.setupOrder.length) {
@@ -542,6 +672,11 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       } else {
         produce(board, s, sum);
         s.phase = 'main';
+        if (s.pendingGold && Object.keys(s.pendingGold).length) {
+          s.phaseAfterGold = 'main';
+          s.phase = 'gold';
+          log(s, `Gold! ${Object.entries(s.pendingGold).map(([p, n]) => `${s.players[Number(p)].name} chooses ${n}`).join(', ')}.`, 'roll', null);
+        }
       }
       break;
     }
@@ -593,7 +728,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       updateLongestRoad(board, s);
       if (free) {
         s.roadBuildingLeft--;
-        if (s.roadBuildingLeft <= 0 || legalRoads(board, s, pid).length === 0) {
+        if (s.roadBuildingLeft <= 0 || (legalRoads(board, s, pid).length === 0 && legalShips(board, s, pid).length === 0)) {
           s.roadBuildingLeft = 0;
           s.phase = s.phaseAfterRobber;
         }
@@ -615,6 +750,15 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       me.settlementsLeft--;
       s.events.push({ type: 'build', what: 'settlement', player: pid, at: action.vertex });
       log(s, `${me.name} builds a settlement.`, 'build');
+      if (board.seafarers && board.seafarers.islandBonusVP > 0) {
+        const isl = vertexIsland(board, action.vertex);
+        if (!s.homeIslands![pid].includes(isl) && !s.bonusIslands![pid].includes(isl)) {
+          s.bonusIslands![pid].push(isl);
+          s.specialVP![pid] += board.seafarers.islandBonusVP;
+          s.events.push({ type: 'islandBonus', player: pid, vp: board.seafarers.islandBonusVP });
+          log(s, `${me.name} settles a new island: +${board.seafarers.islandBonusVP} VP!`, 'build');
+        }
+      }
       updateLongestRoad(board, s);
       break;
     }
@@ -661,9 +805,9 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
         beginRobber(board, s, returnPhase);
       } else if (action.type === 'playRoadBuilding') {
         log(s, `${me.name} plays Road Building.`, 'dev');
-        s.roadBuildingLeft = Math.min(2, me.roadsLeft);
+        s.roadBuildingLeft = Math.min(2, me.roadsLeft + (me.shipsLeft ?? 0));
         s.phaseAfterRobber = returnPhase;
-        s.phase = s.roadBuildingLeft > 0 && legalRoads(board, s, pid).length > 0 ? 'roadBuilding' : returnPhase;
+        s.phase = s.roadBuildingLeft > 0 && (legalRoads(board, s, pid).length > 0 || legalShips(board, s, pid).length > 0) ? 'roadBuilding' : returnPhase;
       } else if (action.type === 'playYearOfPlenty') {
         const [a, b] = action.resources;
         const need: Partial<ResourceCounts> = {};
@@ -726,12 +870,75 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
     case 'endTurn': {
       assert(s.phase === 'main', 'Finish your turn actions first');
       me.playedDevThisTurn = false;
+      s.shipMovedThisTurn = false;
+      s.shipsBuiltThisTurn = [];
       s.current = (pid + 1) % s.players.length;
       s.phase = 'roll';
       s.hasRolled = false;
       s.dice = null;
       s.turn++;
       s.tradesThisTurn = 0;
+      break;
+    }
+    case 'buildShip': {
+      const free = s.phase === 'roadBuilding';
+      assert(board.seafarers, 'There are no ships in this scenario');
+      assert(s.phase === 'main' || free, 'Cannot build now');
+      assert(legalShips(board, s, pid).includes(action.edge), 'Illegal ship position');
+      if (!free) {
+        assert(canAfford(me, COSTS.ship), 'Cannot afford a ship');
+        pay(s, pid, COSTS.ship);
+      }
+      s.ships![action.edge] = pid;
+      me.shipsLeft = (me.shipsLeft ?? 15) - 1;
+      (s.shipsBuiltThisTurn ??= []).push(action.edge);
+      s.events.push({ type: 'build', what: 'ship', player: pid, at: action.edge });
+      log(s, `${me.name} builds a ship${free ? ' (Road Building)' : ''}.`, 'build');
+      updateLongestRoad(board, s);
+      if (free) {
+        s.roadBuildingLeft--;
+        if (s.roadBuildingLeft <= 0 || (legalRoads(board, s, pid).length === 0 && legalShips(board, s, pid).length === 0)) {
+          s.roadBuildingLeft = 0;
+          s.phase = s.phaseAfterRobber;
+        }
+      }
+      break;
+    }
+    case 'moveShip': {
+      assert(s.phase === 'main', 'Cannot move ships now');
+      assert(movableShips(board, s, pid).includes(action.from), 'That ship cannot move');
+      assert(shipMoveTargets(board, s, pid, action.from).includes(action.to), 'Illegal ship destination');
+      delete s.ships![action.from];
+      s.ships![action.to] = pid;
+      s.shipMovedThisTurn = true;
+      s.events.push({ type: 'shipMoved', player: pid, from: action.from, to: action.to });
+      log(s, `${me.name} moves a ship.`, 'build');
+      updateLongestRoad(board, s);
+      break;
+    }
+    case 'movePirate': {
+      assert(s.phase === 'robber', 'Cannot move the pirate now');
+      assert(legalPirateHexes(board, s).includes(action.hex), 'Illegal pirate hex');
+      s.pirateHex = action.hex;
+      (statsOf(s).pirateMoves ??= []).push({ by: pid, hex: action.hex, turn: s.turn, knight: !!s.robberByKnight });
+      s.robberByKnight = false;
+      s.events.push({ type: 'pirate', hex: action.hex });
+      log(s, `${me.name} moves the pirate.`, 'robber');
+      finishRobberMove(board, s, shipOwnersOnHex(board, s, action.hex));
+      break;
+    }
+    case 'chooseGold': {
+      assert(s.phase === 'gold', 'No gold to choose');
+      const need = s.pendingGold?.[action.player];
+      assert(need !== undefined, 'This player has no gold to choose');
+      const canTake = Math.min(need, totalCards(s.bank)); // the bank may be running out
+      assert(totalCards(action.cards) === canTake, `Choose exactly ${canTake}`);
+      for (const r of RESOURCES) assert((action.cards[r] ?? 0) >= 0 && (action.cards[r] ?? 0) <= s.bank[r], `The bank has not enough ${r}`);
+      for (const r of RESOURCES) gain(s, action.player, r, action.cards[r] ?? 0);
+      statsOf(s).produced[action.player] += canTake;
+      delete s.pendingGold![action.player];
+      log(s, `${s.players[action.player].name} takes ${fmt(action.cards)} from a gold field.`, 'roll', action.player);
+      if (Object.keys(s.pendingGold!).length === 0) s.phase = s.phaseAfterGold ?? 'main';
       break;
     }
     default:

@@ -1,0 +1,266 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyAction,
+  createGame,
+  legalRoads,
+  legalSettlements,
+  legalSetupSettlements,
+  legalSetupShips,
+  legalShips,
+  longestRoadLength,
+  movableShips,
+  publicVP,
+  shipMoveTargets,
+  vertexIsland,
+} from '../src/engine/rules';
+import { buildSeafarersBoard } from '../src/scenarios/seafarersBoard';
+import { NEW_SHORES_4 } from '../src/scenarios/seafarersMaps';
+import type { Board, GameState, PlayerConfig } from '../src/engine/types';
+
+const P = (n: number): PlayerConfig[] => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: '#000', isAI: true }));
+const board = buildSeafarersBoard(NEW_SHORES_4);
+const mainIsland = board.seafarers!.setupIslands![0];
+
+/** A game in the main phase for player 0 with nothing on the board. */
+function freshMain(b: Board = board): GameState {
+  const s = createGame(b, P(4), { seed: 5, firstPlayer: 0 });
+  s.phase = 'main';
+  s.turn = 3;
+  s.setupOrder = [];
+  s.hasRolled = true;
+  for (const p of s.players) p.resources = { brick: 5, lumber: 5, wool: 5, grain: 5, ore: 5 };
+  return s;
+}
+
+/** Shortest chain of sea edges from vertex `from` to any vertex accepted by `goal`. */
+function seaPath(b: Board, from: number, goal: (v: number) => boolean): number[] {
+  const prev = new Map<number, [number, number]>();
+  const queue = [from];
+  const seen = new Set([from]);
+  while (queue.length) {
+    const v = queue.shift()!;
+    if (v !== from && goal(v)) {
+      const path: number[] = [];
+      let cur = v;
+      while (cur !== from) {
+        const [pv, e] = prev.get(cur)!;
+        path.unshift(e);
+        cur = pv;
+      }
+      return path;
+    }
+    for (const e of b.vertices[v].edges) {
+      if (!b.edges[e].sea) continue;
+      const o = b.edges[e].v[0] === v ? b.edges[e].v[1] : b.edges[e].v[0];
+      if (seen.has(o)) continue;
+      seen.add(o);
+      prev.set(o, [v, e]);
+      queue.push(o);
+    }
+  }
+  throw new Error('no sea path');
+}
+
+const coastalMain = () => board.vertices.filter((v) => v.coastal && vertexIsland(board, v.id) === mainIsland);
+const otherIsland = (v: number) => {
+  const i = vertexIsland(board, v);
+  return i >= 0 && i !== mainIsland;
+};
+
+describe('Seafarers board', () => {
+  it('has islands, sea, gold fields, a pirate and only main-island setup spots', () => {
+    expect(new Set(board.hexes.filter((h) => h.terrain !== 'sea').map((h) => h.island)).size).toBe(4);
+    expect(board.hexes.filter((h) => h.terrain === 'gold')).toHaveLength(2);
+    expect(board.hexes[board.seafarers!.pirateStart].terrain).toBe('sea');
+    expect(board.hexes[board.robberStart].terrain).toBe('desert');
+    const s = createGame(board, P(4), { seed: 1 });
+    for (const v of legalSetupSettlements(board, s)) expect(vertexIsland(board, v)).toBe(mainIsland);
+    expect(s.players[0].shipsLeft).toBe(15);
+    expect(s.pirateHex).toBe(board.seafarers!.pirateStart);
+  });
+});
+
+describe('ships', () => {
+  it('a coastal starting settlement may take a ship instead of a road', () => {
+    let s = createGame(board, P(4), { seed: 1, firstPlayer: 0 });
+    const v = coastalMain().find((x) => legalSetupSettlements(board, s).includes(x.id))!.id;
+    s = applyAction(board, s, { type: 'placeSettlement', vertex: v });
+    const shipEdge = legalSetupShips(board, s)[0];
+    expect(shipEdge).toBeDefined();
+    s = applyAction(board, s, { type: 'placeRoad', edge: shipEdge, ship: true });
+    expect(s.ships![shipEdge]).toBe(0);
+    expect(s.players[0].shipsLeft).toBe(14);
+  });
+
+  it('ships connect to ships and buildings, never to roads; roads never connect to ships', () => {
+    const s = freshMain();
+    s.pirateHex = null; // keep the pirate out of this test
+    const v = coastalMain()[0].id;
+    // only a road at the coast: no ships can be built from it
+    const path = seaPath(board, v, otherIsland);
+    // a road on a land edge at v that is not on the ship path
+    const roadEdge = board.vertices[v].edges.find((e) => board.edges[e].land && !path.includes(e))!;
+    s.roads[roadEdge] = 0;
+    expect(legalShips(board, s, 0)).toEqual([]); // a road alone never starts a ship route
+    // a settlement on the coast allows ships
+    s.buildings[v] = { owner: 0, type: 'settlement' };
+    const ships = legalShips(board, s, 0);
+    expect(ships.some((e) => board.edges[e].v.includes(v))).toBe(true);
+    // build a ship, then a road may not continue from the ship's far end
+    let t = applyAction(board, s, { type: 'buildShip', edge: path[0] });
+    expect(t.ships![path[0]]).toBe(0);
+    expect(t.players[0].resources.lumber).toBe(4);
+    expect(t.players[0].resources.wool).toBe(4);
+    const shipEnd = board.edges[path[0]].v.find((x) => x !== v)!;
+    for (const e of legalRoads(board, t, 0)) expect(board.edges[e].v.includes(shipEnd) && !board.edges[e].v.includes(v)).toBe(false);
+    // ships chain from the end of a ship
+    const next = legalShips(board, t, 0).find((e) => board.edges[e].v.includes(shipEnd) && e !== path[0])!;
+    expect(next).toBeDefined();
+    t = applyAction(board, t, { type: 'buildShip', edge: next });
+    expect(t.ships![next]).toBe(0);
+  });
+
+  it('a ship route reaches a small island: settlement allowed there, +2 VP once per island', () => {
+    let s = freshMain();
+    s.players[0].resources = { brick: 9, lumber: 19, wool: 19, grain: 9, ore: 0 };
+    const v = coastalMain().find((x) => {
+      try {
+        seaPath(board, x.id, otherIsland);
+        return true;
+      } catch {
+        return false;
+      }
+    })!.id;
+    s.buildings[v] = { owner: 0, type: 'settlement' };
+    const path = seaPath(board, v, (x) => otherIsland(x) && board.vertices[x].neighbors.every((n) => !s.buildings[n]) && !s.buildings[x]);
+    for (const e of path) s = applyAction(board, s, { type: 'buildShip', edge: e });
+    const end = path.length ? board.edges[path[path.length - 1]].v.find((x) => otherIsland(x))! : v;
+    expect(legalSettlements(board, s, 0)).toContain(end);
+    const vpBefore = publicVP(s, 0);
+    s = applyAction(board, s, { type: 'buildSettlement', vertex: end });
+    expect(publicVP(s, 0)).toBe(vpBefore + 1 + 2);
+    expect(s.specialVP![0]).toBe(2);
+    expect(s.events.some((e) => e.type === 'islandBonus')).toBe(true);
+  });
+
+  it('ships cannot sail past an opponent building', () => {
+    const s = freshMain();
+    const v = coastalMain()[0].id;
+    s.buildings[v] = { owner: 0, type: 'settlement' };
+    const path = seaPath(board, v, otherIsland);
+    s.ships![path[0]] = 0;
+    const mid = board.edges[path[0]].v.find((x) => x !== v)!;
+    s.buildings[mid] = { owner: 1, type: 'settlement' };
+    expect(legalShips(board, s, 0)).not.toContain(path[1]);
+  });
+
+  it('moving ships: open end only, once per turn, not built this turn, never a closed route', () => {
+    let s = freshMain();
+    const v = coastalMain()[0].id;
+    s.buildings[v] = { owner: 0, type: 'settlement' };
+    const path = seaPath(board, v, otherIsland);
+    s = applyAction(board, s, { type: 'buildShip', edge: path[0] });
+    expect(movableShips(board, s, 0)).toEqual([]); // built this turn
+    s = applyAction(board, s, { type: 'endTurn' });
+    for (let i = 0; i < 3; i++) {
+      s.phase = 'main';
+      s = applyAction(board, s, { type: 'endTurn' });
+    }
+    s.phase = 'main';
+    expect(movableShips(board, s, 0)).toEqual([path[0]]);
+    const to = shipMoveTargets(board, s, 0, path[0]).find((e) => e !== path[0])!;
+    s = applyAction(board, s, { type: 'moveShip', from: path[0], to });
+    expect(s.ships![to]).toBe(0);
+    expect(s.ships![path[0]]).toBeUndefined();
+    expect(movableShips(board, s, 0)).toEqual([]); // one move per turn
+    // a ship between two of your buildings is a closed route
+    const t = freshMain();
+    const e = path[0];
+    t.ships![e] = 0;
+    for (const x of board.edges[e].v) t.buildings[x] = { owner: 0, type: 'settlement' };
+    expect(movableShips(board, t, 0)).toEqual([]);
+  });
+
+  it('Road Building can place ships', () => {
+    let s = freshMain();
+    const v = coastalMain()[0].id;
+    s.buildings[v] = { owner: 0, type: 'settlement' };
+    s.players[0].devCards = [{ type: 'roadBuilding', boughtTurn: 0 }];
+    s = applyAction(board, s, { type: 'playRoadBuilding' });
+    expect(s.phase).toBe('roadBuilding');
+    const e = legalShips(board, s, 0)[0];
+    const lumber = s.players[0].resources.lumber;
+    s = applyAction(board, s, { type: 'buildShip', edge: e });
+    expect(s.players[0].resources.lumber).toBe(lumber); // free
+    expect(s.ships![e]).toBe(0);
+  });
+});
+
+describe('pirate', () => {
+  it('on a 7 the pirate can be moved instead of the robber; it steals from ship owners and blocks ships', () => {
+    let s = freshMain();
+    s.phase = 'robber';
+    s.phaseAfterRobber = 'main';
+    const v = coastalMain()[0].id;
+    s.buildings[v] = { owner: 1, type: 'settlement' };
+    const shipEdge = board.vertices[v].edges.find((e) => board.edges[e].sea && board.edges[e].hexes.some((h) => board.hexes[h].terrain === 'sea'))!;
+    s.ships![shipEdge] = 1;
+    const seaHex = board.edges[shipEdge].hexes.find((h) => board.hexes[h].terrain === 'sea' && h !== s.pirateHex)!;
+    const before = s.players[1].resources.ore + s.players[1].resources.brick + s.players[1].resources.lumber + s.players[1].resources.wool + s.players[1].resources.grain;
+    s = applyAction(board, s, { type: 'movePirate', hex: seaHex });
+    if (s.phase === 'steal') s = applyAction(board, s, { type: 'steal', victim: 1 });
+    expect(s.pirateHex).toBe(seaHex);
+    const after = Object.values(s.players[1].resources).reduce((a, b) => a + b, 0);
+    expect(after).toBe(before - 1);
+    expect(s.robberHex).toBe(board.robberStart); // the robber did not move
+    // ships cannot be built on the pirate's hex
+    const t = freshMain();
+    t.pirateHex = seaHex;
+    t.buildings[v] = { owner: 0, type: 'settlement' };
+    for (const e of legalShips(board, t, 0)) expect(board.hexes[seaHex].edges).not.toContain(e);
+  });
+
+  it('the robber stays on land and the pirate on the sea', () => {
+    const s = freshMain();
+    s.phase = 'robber';
+    const sea = board.hexes.find((h) => h.terrain === 'sea' && h.id !== s.pirateHex)!.id;
+    const land = board.hexes.find((h) => h.terrain === 'fields')!.id;
+    expect(() => applyAction(board, s, { type: 'moveRobber', hex: sea })).toThrow();
+    expect(() => applyAction(board, s, { type: 'movePirate', hex: land })).toThrow();
+  });
+});
+
+describe('gold fields', () => {
+  it('a gold roll lets the owner choose resources (1 per settlement, 2 per city)', () => {
+    let s = freshMain();
+    s.phase = 'roll';
+    s.hasRolled = false;
+    const gold = board.hexes.find((h) => h.terrain === 'gold')!;
+    s.buildings[gold.vertices[0]] = { owner: 2, type: 'city' };
+    for (const p of s.players) p.resources = { brick: 0, lumber: 0, wool: 0, grain: 0, ore: 0 };
+    const n = gold.number!;
+    s = applyAction(board, s, { type: 'roll', forced: [Math.min(6, n - 1), n - Math.min(6, n - 1)] });
+    expect(s.phase).toBe('gold');
+    expect(s.pendingGold).toEqual({ 2: 2 });
+    expect(() => applyAction(board, s, { type: 'chooseGold', player: 2, cards: { ore: 1 } }, 2)).toThrow();
+    s = applyAction(board, s, { type: 'chooseGold', player: 2, cards: { ore: 1, grain: 1 } }, 2);
+    expect(s.players[2].resources.ore).toBe(1);
+    expect(s.players[2].resources.grain).toBe(1);
+    expect(s.phase).toBe('main');
+  });
+});
+
+describe('longest trade route', () => {
+  it('roads and ships join only at your own building', () => {
+    const s = freshMain();
+    // a coast corner touching one land hex: two shore edges (road allowed) and one open-sea edge
+    const v = coastalMain().find((x) => x.edges.some((e) => board.edges[e].sea && !board.edges[e].land))!;
+    const road = v.edges.find((e) => board.edges[e].land)!;
+    const ship = v.edges.find((e) => board.edges[e].sea && !board.edges[e].land)!;
+    s.roads[road] = 0;
+    s.ships![ship] = 0;
+    expect(longestRoadLength(board, s, 0)).toBe(1); // not joined
+    s.buildings[v.id] = { owner: 0, type: 'settlement' };
+    expect(longestRoadLength(board, s, 0)).toBe(2); // joined through the settlement
+  });
+});
