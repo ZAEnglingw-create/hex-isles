@@ -125,6 +125,7 @@ export function globalDefs(): string {
     <clipPath id="clip-hex"><polygon points="${hexPoints(0.97)}"/></clipPath>
     <filter id="f-shadow" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0.02" dy="0.06" stdDeviation="0.04" flood-color="#000" flood-opacity="0.5"/></filter>
     <filter id="f-island" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0.05" dy="0.18" stdDeviation="0.14" flood-color="#04182b" flood-opacity="0.65"/></filter>
+    <filter id="f-halo" x="-40%" y="-40%" width="180%" height="180%"><feMorphology in="SourceAlpha" operator="dilate" radius="0.03" result="d1"/><feFlood flood-color="#ffffff"/><feComposite in2="d1" operator="in" result="white"/><feMorphology in="SourceAlpha" operator="dilate" radius="0.052" result="d2"/><feFlood flood-color="#0b0f14" flood-opacity="0.85"/><feComposite in2="d2" operator="in" result="dark"/><feMerge><feMergeNode in="dark"/><feMergeNode in="white"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     <filter id="f-icon" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0.01" dy="0.03" stdDeviation="0.025" flood-color="#000" flood-opacity="0.45"/></filter>
   </defs>`;
 }
@@ -584,12 +585,14 @@ export function settlementShape(color: string): string {
   const roofDark = shade(color, -0.5);
   return `<g>
     <ellipse cx="0.04" cy="0.15" rx="0.22" ry="0.06" fill="url(#g-shadow)"/>
+    <g filter="url(#f-halo)">
     <polygon points="-0.15,0.14 0.05,0.14 0.05,-0.02 -0.05,-0.13 -0.15,-0.02" fill="${front}" stroke="#1a1a1a" stroke-width="0.016" stroke-linejoin="round"/>
     <polygon points="0.05,0.14 0.15,0.08 0.15,-0.07 0.05,-0.02" fill="${side}" stroke="#1a1a1a" stroke-width="0.016" stroke-linejoin="round"/>
     <polygon points="-0.05,-0.13 0.05,-0.19 0.15,-0.07 0.05,-0.02" fill="${roofDark}" stroke="#1a1a1a" stroke-width="0.016" stroke-linejoin="round"/>
     <polygon points="-0.05,-0.13 -0.15,-0.02 -0.16,-0.01 -0.05,-0.15 0.05,-0.21 0.05,-0.19" fill="${roofLit}"/>
     <rect x="-0.08" y="0.04" width="0.06" height="0.1" fill="${shade(color, -0.6)}"/>
     <polygon points="-0.15,-0.02 -0.05,-0.13 0.05,-0.02 0.05,0.0 -0.15,0.0" fill="#fff" opacity="0.18"/>
+  </g>
   </g>`;
 }
 
@@ -601,6 +604,7 @@ export function cityShape(color: string): string {
   const win = shade(color, -0.65);
   return `<g>
     <ellipse cx="0.05" cy="0.17" rx="0.3" ry="0.07" fill="url(#g-shadow)"/>
+    <g filter="url(#f-halo)">
     <!-- hall -->
     <polygon points="-0.27,0.16 -0.02,0.16 -0.02,0.0 -0.27,0.0" fill="${front}" stroke="#1a1a1a" stroke-width="0.016"/>
     <polygon points="-0.27,0.0 -0.02,0.0 0.06,-0.05 -0.19,-0.05" fill="${lit}" stroke="#1a1a1a" stroke-width="0.016"/>
@@ -612,6 +616,7 @@ export function cityShape(color: string): string {
     <rect x="0.02" y="-0.07" width="0.06" height="0.08" rx="0.03" fill="${win}"/>
     <rect x="0.02" y="0.07" width="0.06" height="0.09" fill="${win}"/>
     <polygon points="-0.02,-0.12 0.05,-0.24 0.12,-0.12 0.12,-0.1 -0.02,-0.1" fill="#fff" opacity="0.2"/>
+  </g>
   </g>`;
 }
 
@@ -619,9 +624,11 @@ export function cityShape(color: string): string {
 export function roadShape(color: string, angle: number): string {
   return `<g>
     <g transform="translate(0.01 0.05) rotate(${angle})"><rect x="-0.33" y="-0.07" width="0.66" height="0.14" rx="0.05" fill="#000" opacity="0.28"/></g>
-    <g transform="translate(0 0.035) rotate(${angle})"><rect x="-0.33" y="-0.065" width="0.66" height="0.13" rx="0.05" fill="${shade(color, -0.45)}"/></g>
-    <g transform="rotate(${angle})"><rect x="-0.33" y="-0.065" width="0.66" height="0.13" rx="0.05" fill="${color}" stroke="${shade(color, -0.55)}" stroke-width="0.015"/>
-      <rect x="-0.3" y="-0.055" width="0.6" height="0.05" rx="0.025" fill="url(#g-gloss)"/></g>
+    <g filter="url(#f-halo)">
+    <g transform="translate(0 0.035) rotate(${angle})"><rect x="-0.32" y="-0.075" width="0.64" height="0.15" rx="0.05" fill="${shade(color, -0.45)}"/></g>
+    <g transform="rotate(${angle})"><rect x="-0.32" y="-0.075" width="0.64" height="0.15" rx="0.05" fill="${color}" stroke="${shade(color, -0.55)}" stroke-width="0.015"/>
+      <rect x="-0.29" y="-0.065" width="0.58" height="0.055" rx="0.025" fill="url(#g-gloss)"/></g>
+    </g>
   </g>`;
 }
 

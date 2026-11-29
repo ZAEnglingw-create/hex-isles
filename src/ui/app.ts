@@ -577,6 +577,7 @@ export class App {
       </header>
       <main class="main">
         <div class="board-wrap" id="boardwrap"><div class="board" id="board"></div><div class="toasts" id="toasts"></div>
+          <div class="zoom-ctl"><span class="muted tiny zoom-hint">Scroll to zoom · drag to move</span><button class="small-btn" id="zoomreset" hidden>Reset view</button></div>
           <div class="dice" id="dice"><div class="die" id="d1"></div><div class="die red" id="d2"></div></div></div>
         <aside class="side">
           <div class="players" id="players"></div>
@@ -593,6 +594,11 @@ export class App {
     </div>`);
     this.root.appendChild(el);
     this.view = new BoardView($('#board'), this.board);
+    this.view.onZoom = (z) => (($('#zoomreset') as HTMLButtonElement).hidden = !z);
+    $('#zoomreset').addEventListener('click', () => {
+      this.view.resetZoom();
+      ($('#zoomreset') as HTMLButtonElement).hidden = true;
+    });
     this.view.setColors(this.state.players.map((p) => p.color));
     $('#menu').addEventListener('click', () => this.openMenu());
     $('#savebtn').addEventListener('click', () => this.openSave());
@@ -1113,21 +1119,43 @@ export class App {
     const H = wrap.clientHeight;
     const size = Math.max(46, Math.min(84, Math.min(W, H) * 0.09));
     const T = this.throwMs();
+    // land in open sea beside the island: left of the land if there is room, else below it
+    const wr = wrap.getBoundingClientRect();
+    const lr = this.view.landRect();
+    const leftRoom = lr.left - wr.left;
+    const belowRoom = wr.bottom - lr.bottom;
+    let landX: number;
+    let landY: number;
+    let side: 'left' | 'below' | 'corner';
+    if (leftRoom > size * 2.9) {
+      side = 'left';
+      landX = Math.max(size * 0.3, leftRoom / 2 - size * 1.15);
+      landY = Math.min(H - size * 1.6, Math.max(size, (lr.top + lr.bottom) / 2 - wr.top + size * 0.2));
+    } else if (belowRoom > size * 1.4) {
+      side = 'below';
+      landX = lr.left - wr.left + size * 0.2;
+      landY = H - belowRoom / 2 - size / 2;
+    } else {
+      side = 'corner';
+      landX = size * 0.3;
+      landY = H - size * 1.4;
+    }
+    void side;
     d.forEach((value, i) => {
       const die = h(`<div class="tdie ${i ? 'red' : ''}" style="--s:${size}px"><div class="cube">${faces
         .map(([f, n]) => `<div class="face ${f}">${pips(n)}</div>`)
         .join('')}</div></div>`);
       layer.appendChild(die);
       const x0 = -size * 1.5;
-      const y0 = H * (0.75 + i * 0.08);
-      const x1 = W * (0.43 + i * 0.12) - size / 2;
-      const y1 = H * (0.46 + (i ? 0.04 : -0.03)) - size / 2;
+      const y0 = H + size * (0.2 + i * 0.5);
+      const x1 = landX + i * size * 1.25;
+      const y1 = landY + (i ? size * 0.18 : -size * 0.1);
       die.animate(
         [
           { transform: `translate(${x0}px, ${y0}px)`, easing: 'cubic-bezier(.2,.6,.4,1)' },
-          { transform: `translate(${x1 - W * 0.12}px, ${y1 - H * 0.22}px)`, offset: 0.35, easing: 'cubic-bezier(.5,0,.8,.6)' },
-          { transform: `translate(${x1 - W * 0.04}px, ${y1}px)`, offset: 0.6, easing: 'cubic-bezier(.2,.6,.4,1)' },
-          { transform: `translate(${x1 - W * 0.015}px, ${y1 - H * 0.06}px)`, offset: 0.75, easing: 'cubic-bezier(.5,0,.8,.6)' },
+          { transform: `translate(${x1 - size * 1.6}px, ${y1 - size * 2.2}px)`, offset: 0.35, easing: 'cubic-bezier(.5,0,.8,.6)' },
+          { transform: `translate(${x1 - size * 0.5}px, ${y1}px)`, offset: 0.6, easing: 'cubic-bezier(.2,.6,.4,1)' },
+          { transform: `translate(${x1 - size * 0.2}px, ${y1 - size * 0.6}px)`, offset: 0.75, easing: 'cubic-bezier(.5,0,.8,.6)' },
           { transform: `translate(${x1}px, ${y1}px)`, offset: 0.88 },
           { transform: `translate(${x1}px, ${y1}px)` },
         ],
@@ -1150,8 +1178,8 @@ export class App {
     const bubble = layer.querySelector<HTMLElement>('.throw-sum')!;
     bubble.textContent = String(sum);
     bubble.classList.toggle('seven', sum === 7);
-    bubble.style.left = `${W * 0.5}px`;
-    bubble.style.top = `${H * 0.46 - size * 1.25}px`;
+    bubble.style.left = `${landX + size * 1.1}px`;
+    bubble.style.top = `${Math.max(46, landY - size * 0.95)}px`;
     setTimeout(() => {
       bubble.classList.add('pop');
       this.renderDice(d);

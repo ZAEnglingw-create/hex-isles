@@ -26,6 +26,9 @@ export class BoardView {
   private pieces = new Map<string, SVGGElement>();
   private robber: SVGGElement | null = null;
   private colors: string[] = [];
+  private base = { x: 0, y: 0, w: 1, h: 1 };
+  private view = { x: 0, y: 0, w: 1, h: 1 };
+  private dragged = false;
 
   constructor(private container: HTMLElement, private board: Board) {
     this.svg = document.createElementNS(NS, 'svg');
@@ -37,7 +40,9 @@ export class BoardView {
     const minY = Math.min(...ys) - pad;
     const w = Math.max(...xs) + pad - minX;
     const h = Math.max(...ys) + pad - minY;
-    this.svg.setAttribute('viewBox', `${minX} ${minY} ${w} ${h}`);
+    this.base = { x: minX, y: minY, w, h };
+    this.view = { ...this.base };
+    this.applyView();
     this.svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     ensureGlobalDefs();
     for (const name of ['sea', 'tiles', 'harbors', 'tokens', 'roads', 'buildings', 'robber', 'fx', 'highlights']) {
@@ -49,6 +54,105 @@ export class BoardView {
     container.innerHTML = '';
     container.appendChild(this.svg);
     this.drawStatic();
+    this.enableZoom();
+  }
+
+  private applyView() {
+    const v = this.view;
+    this.svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
+  }
+
+  /** Board point (in viewBox units) under a screen position, allowing for letterboxing. */
+  private toBoard(clientX: number, clientY: number) {
+    const r = this.svg.getBoundingClientRect();
+    const k = Math.min(r.width / this.view.w, r.height / this.view.h);
+    const ox = (r.width - this.view.w * k) / 2;
+    const oy = (r.height - this.view.h * k) / 2;
+    return { x: this.view.x + (clientX - r.left - ox) / k, y: this.view.y + (clientY - r.top - oy) / k, k };
+  }
+
+  private clampView() {
+    const v = this.view;
+    const b = this.base;
+    v.w = Math.min(b.w, Math.max(b.w / 4, v.w));
+    v.h = (v.w * b.h) / b.w;
+    v.x = Math.min(b.x + b.w - v.w, Math.max(b.x, v.x));
+    v.y = Math.min(b.y + b.h - v.h, Math.max(b.y, v.y));
+  }
+
+  get zoomed(): boolean {
+    return this.view.w < this.base.w - 1e-6;
+  }
+
+  resetZoom() {
+    this.view = { ...this.base };
+    this.applyView();
+    this.svg.classList.remove('zoomed');
+  }
+
+  /** Mouse wheel zooms toward the pointer; dragging pans while zoomed in. */
+  private enableZoom() {
+    this.svg.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const before = this.toBoard(e.clientX, e.clientY);
+        const factor = Math.exp(Math.max(-0.5, Math.min(0.5, e.deltaY * 0.0015)));
+        this.view.w *= factor;
+        this.clampView();
+        // keep the point under the mouse fixed
+        const after = this.toBoard(e.clientX, e.clientY);
+        this.view.x += before.x - after.x;
+        this.view.y += before.y - after.y;
+        this.clampView();
+        this.applyView();
+        this.svg.classList.toggle('zoomed', this.zoomed);
+        this.onZoom?.(this.zoomed);
+      },
+      { passive: false },
+    );
+    let start: { x: number; y: number; vx: number; vy: number } | null = null;
+    this.svg.addEventListener('pointerdown', (e) => {
+      if (!this.zoomed || e.button !== 0) return;
+      start = { x: e.clientX, y: e.clientY, vx: this.view.x, vy: this.view.y };
+      this.dragged = false;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (!this.dragged && Math.hypot(dx, dy) < 5) return;
+      this.dragged = true;
+      this.svg.classList.add('panning');
+      const k = this.toBoard(e.clientX, e.clientY).k;
+      this.view.x = start.vx - dx / k;
+      this.view.y = start.vy - dy / k;
+      this.clampView();
+      this.applyView();
+    });
+    window.addEventListener('pointerup', () => {
+      start = null;
+      this.svg.classList.remove('panning');
+    });
+    // a drag must not also count as a click on a highlighted spot
+    this.svg.addEventListener(
+      'click',
+      (e) => {
+        if (this.dragged) {
+          e.stopPropagation();
+          e.preventDefault();
+          this.dragged = false;
+        }
+      },
+      true,
+    );
+  }
+
+  onZoom?: (zoomed: boolean) => void;
+
+  /** Screen rectangle of the land (for placing things beside the island). */
+  landRect(): DOMRect {
+    return (this.layers.tiles as SVGGElement).getBoundingClientRect();
   }
 
   setColors(colors: string[]) {
@@ -111,7 +215,7 @@ export class BoardView {
     for (const [v, b] of Object.entries(state.buildings)) {
       const vert = board.vertices[Number(v)];
       wanted.set(`bld-${v}-${b.owner}-${b.type}`, () =>
-        this.el(`<g transform="translate(${vert.x} ${vert.y})"><g class="piece">${b.type === 'city' ? cityShape(this.colors[b.owner]) : settlementShape(this.colors[b.owner])}</g></g>`),
+        this.el(`<g transform="translate(${vert.x} ${vert.y})"><g class="piece"><g transform="scale(1.3)">${b.type === 'city' ? cityShape(this.colors[b.owner]) : settlementShape(this.colors[b.owner])}</g></g></g>`),
       );
     }
     for (const [k, node] of this.pieces) {

@@ -1,6 +1,11 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver7
+- **Player pieces stand out:** settlements, cities and roads are larger and have a white-and-dark outline, so their colour shows clearly on every tile.
+- **Zoom with the mouse wheel:** scroll over the board to zoom in toward the pointer, drag to move around while zoomed, and press **Reset view** to see the whole island again.
+- **Dice roll beside the island:** the thrown dice now land in the open sea next to the land (left of the island, or below it on narrow windows), never on top of the tiles.
+
 ## Ver6
 - **Thrown 3D dice:** every roll is now a real throw. Two dice fly across the board, tumble and bounce, land on the rolled faces, and the total pops up. Cards fly to players only after the dice land, and the computer players wait for the throw to finish.
 - **Statistics** (**Stats** button):

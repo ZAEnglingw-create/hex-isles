@@ -31,6 +31,7 @@ npm run build    # writes releases/HexIsles.VerN.html (N = gameVersion in packag
 | 3D view | **3D view** button tilts the board |
 | Save | **Save** button or `Ctrl+S`: save to a `.hexsave` file or a browser slot |
 | Load | **Load game…** on the start screen |
+| Zoom | Mouse wheel over the board; drag to move; **Reset view** |
 | Statistics | **Stats** button: this game (dice, robber) and *My record* |
 | Stats folder | **Link a stats folder…** on the start screen: your record is saved in `<folder>\.hexisles\stats.json` |
 | End turn | **End turn** or `E` |

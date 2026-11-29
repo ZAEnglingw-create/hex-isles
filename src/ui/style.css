@@ -314,3 +314,9 @@ kbd { font-size: 10px; opacity: .6; border: 1px solid currentColor; border-radiu
 .chart-tip { position: absolute; z-index: 10; pointer-events: none; background: #0b1622; border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; font-size: 12px; white-space: nowrap; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
 .career-summary { margin-top: 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #12263a; display: grid; gap: 6px; }
 .cs-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ---------- zoom ---------- */
+.board-svg.zoomed { cursor: grab; }
+.board-svg.panning { cursor: grabbing; }
+.zoom-ctl { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px; zoom: var(--ui, 1); }
+.zoom-hint { opacity: .7; }
