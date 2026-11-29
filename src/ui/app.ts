@@ -80,6 +80,7 @@ const BASE_ROUNDS: Record<string, Record<number, number>> = {
   beginner: { 2: 29.7, 3: 19.8, 4: 16.4 },
   grand: { 3: 20.5, 4: 15.4 },
   large: { 3: 21, 4: 15.9 },
+  claude: { 2: 29, 3: 20.5, 4: 16 },
   duel: { 2: 25.4 },
 };
 function estimateRounds(scenarioId: string, players: number, vp: number, def: number): number {

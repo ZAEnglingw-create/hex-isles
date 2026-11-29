@@ -1,6 +1,18 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver5
+- **Claude's Isle:** a new 23-hex map designed and playtested by AI. It was chosen from 300 generated islands after more than 5,000 simulated games for the fairest turn order and equally strong strategies. Wood-rich, brick-scarce, 10 harbors, 3–4 players. See docs/claudes-isle.md.
+- **All tiles redrawn as scenes**, each with a signature object:
+  - **Forest:** dense pines, autumn trees, a log pile with an axe.
+  - **Mountains:** snow peaks, a mine entrance, an ore cart, crystals.
+  - **Pasture:** rolling meadow, flock, fence, red barn.
+  - **Fields:** golden furrows, wheat, sheaves, a windmill.
+  - **Hills:** clay hills, a glowing brick kiln with smoke, brick pallets.
+  - **Desert:** dunes, cacti, a palm oasis.
+  - **Gold fields** (ready for Seafarers).
+- Released versions are now protected: a build can never overwrite an older VerN file.
+
 ## Ver4
 - **Start screen scrolls properly** in Chrome, and the **Start game** button always stays visible at the bottom.
 - **Scales with the window:** panels, cards, buttons and text grow or shrink with the Chrome window size (tested from 900×600 to 2560×1440), and the board always gets most of the space.

@@ -5,11 +5,11 @@
 import type { Resource, Terrain } from '../engine/types';
 
 export const TERRAIN_COLORS: Record<Terrain, [string, string]> = {
-  forest: ['#4f8f45', '#1f4a22'],
+  forest: ['#3f8f3c', '#163f1d'],
   pasture: ['#a8d870', '#5f9a3a'],
   fields: ['#f2d675', '#c9962c'],
   hills: ['#d98a5c', '#94462a'],
-  mountains: ['#a9b0ba', '#5a616c'],
+  mountains: ['#8f9aa8', '#4a525e'],
   desert: ['#f1dfae', '#c7a865'],
   gold: ['#ffe27a', '#c9971a'],
   sea: ['#2f7fb7', '#1b5a8c'],
@@ -150,22 +150,6 @@ export function ensureGlobalDefs() {
 // ------------------------------------------------------------------------------------------------
 const groundShadow = (x: number, y: number, rx: number, ry = rx * 0.35) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="url(#g-shadow)"/>`;
 
-function conifer(x: number, y: number, s: number): string {
-  const tier = (w: number, top: number, bot: number, lit: string, dark: string) =>
-    `<polygon points="0,${top} ${-w},${bot} 0,${bot - 0.03}" fill="${lit}"/><polygon points="0,${top} ${w},${bot} 0,${bot - 0.03}" fill="${dark}"/>`;
-  return `<g transform="translate(${x} ${y}) scale(${s})">${groundShadow(0.06, 0.28, 0.2)}
-    <rect x="-0.035" y="0.12" width="0.07" height="0.16" fill="#4a2d14"/><rect x="0" y="0.12" width="0.035" height="0.16" fill="#2e1b0b"/>
-    ${tier(0.24, -0.02, 0.18, '#3d8a3a', '#1f5524')}${tier(0.19, -0.2, 0.03, '#4c9c45', '#25602a')}${tier(0.13, -0.38, -0.13, '#5aae50', '#2c6c30')}
-  </g>`;
-}
-
-function roundTree(x: number, y: number, s: number): string {
-  return `<g transform="translate(${x} ${y}) scale(${s})">${groundShadow(0.06, 0.24, 0.2)}
-    <rect x="-0.03" y="0.05" width="0.06" height="0.19" fill="#4a2d14"/>
-    <circle cx="0" cy="-0.06" r="0.19" fill="url(#g-tree-round)"/><circle cx="-0.11" cy="0.02" r="0.12" fill="url(#g-tree-round)"/><circle cx="0.11" cy="0.03" r="0.12" fill="url(#g-tree-round)"/>
-  </g>`;
-}
-
 function sheep(x: number, y: number, s: number, flip: boolean): string {
   return `<g transform="translate(${x} ${y}) scale(${flip ? -s : s} ${s})">${groundShadow(0.02, 0.2, 0.3, 0.07)}
     <rect x="-0.17" y="0.06" width="0.05" height="0.15" rx="0.02" fill="#2c2620"/><rect x="0.1" y="0.06" width="0.05" height="0.15" rx="0.02" fill="#2c2620"/>
@@ -194,16 +178,6 @@ function sheaf(x: number, y: number, s: number): string {
     <rect x="-0.09" y="0.02" width="0.18" height="0.05" rx="0.02" fill="#8a5a24"/></g>`;
 }
 
-function peak(x: number, y: number, s: number): string {
-  return `<g transform="translate(${x} ${y}) scale(${s})">${groundShadow(0.05, 0.36, 0.45, 0.1)}
-    <polygon points="-0.5,0.36 -0.02,-0.46 0.1,0.36" fill="#9aa3ae"/>
-    <polygon points="-0.02,-0.46 0.5,0.36 0.1,0.36" fill="#5b636e"/>
-    <polygon points="-0.02,-0.46 -0.16,-0.22 -0.08,-0.17 -0.02,-0.24 0.05,-0.15 0.14,-0.2" fill="#f7f9fb"/>
-    <polygon points="-0.02,-0.46 0.14,-0.2 0.05,-0.15 0.03,-0.3" fill="#cfd7e0"/>
-    <path d="M-0.3,0.1 L-0.12,0.02 M-0.22,0.24 L0,0.16 M0.18,0.05 L0.3,0.18" stroke="#6b737e" stroke-width="0.025" opacity="0.7"/>
-  </g>`;
-}
-
 function mound(x: number, y: number, s: number): string {
   return `<g transform="translate(${x} ${y}) scale(${s})">${groundShadow(0.05, 0.2, 0.42, 0.09)}
     <path d="M-0.45,0.2 Q-0.18,-0.32 0.12,0.2 Z" fill="#c76f46"/><path d="M-0.1,-0.05 Q0.05,-0.12 0.12,0.2 L-0.02,0.2 Z" fill="#9c4a2a"/>
@@ -215,10 +189,6 @@ function brickStack(x: number, y: number, s: number): string {
   const b = (bx: number, by: number) =>
     `<g transform="translate(${bx} ${by})"><polygon points="0,0 0.16,0 0.22,-0.05 0.06,-0.05" fill="url(#g-brick-top)"/><rect x="0" y="0" width="0.16" height="0.07" fill="url(#g-brick-front)"/><polygon points="0.16,0 0.22,-0.05 0.22,0.02 0.16,0.07" fill="url(#g-brick-side)"/></g>`;
   return `<g transform="translate(${x} ${y}) scale(${s})">${groundShadow(0.1, 0.08, 0.3, 0.06)}${b(-0.17, 0)}${b(0, 0)}${b(-0.09, -0.07)}</g>`;
-}
-
-function dune(x: number, y: number, s: number): string {
-  return `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-0.5,0.16 Q-0.12,-0.24 0.5,0.16 Z" fill="#e3c98a"/><path d="M-0.12,-0.08 Q0.2,-0.02 0.5,0.16 L0.05,0.16 Z" fill="#c9ab69"/></g>`;
 }
 
 function cactus(x: number, y: number, s: number): string {
@@ -247,57 +217,270 @@ function waves(seed: number): string {
   return `<g stroke="#a9dbf5" stroke-width="0.03" fill="none" opacity="0.45" stroke-linecap="round">${w}</g>`;
 }
 
-/** Decorations avoid the centre (number token) and are drawn back-to-front. */
+
+// ---------- Feature scenes: forest (wood) and mountains (ore) ----------
+function pine(x: number, y: number, s: number, hue: 0 | 1 | 2): string {
+  const pal = [
+    ['#5fb35a', '#2f7d3a', '#1b5228'],
+    ['#6cc066', '#358a40', '#1d5a2c'],
+    ['#4fa452', '#2a7035', '#164722'],
+  ][hue];
+  const tier = (w: number, top: number, bot: number) =>
+    `<polygon points="0,${top} ${-w},${bot} ${-w * 0.25},${bot - 0.04} 0,${bot + 0.01}" fill="${pal[1]}"/>` +
+    `<polygon points="0,${top} ${w},${bot} ${w * 0.25},${bot - 0.04} 0,${bot + 0.01}" fill="${pal[2]}"/>` +
+    `<path d="M0,${top} L${-w * 0.92},${bot - 0.01}" stroke="${pal[0]}" stroke-width="0.025" stroke-linecap="round"/>`;
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <ellipse cx="0.07" cy="0.33" rx="0.26" ry="0.07" fill="#0b2a12" opacity="0.45"/>
+    <rect x="-0.035" y="0.18" width="0.07" height="0.15" fill="#5a3418"/>
+    ${tier(0.27, -0.02, 0.24)}${tier(0.22, -0.2, 0.07)}${tier(0.16, -0.38, -0.1)}${tier(0.1, -0.52, -0.27)}
+  </g>`;
+}
+
+function autumnTree(x: number, y: number, s: number, warm: boolean): string {
+  const [l, m, d] = warm ? ['#ffb347', '#e8742a', '#a8461b'] : ['#ffd25e', '#e0a320', '#9a6a10'];
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <ellipse cx="0.06" cy="0.3" rx="0.22" ry="0.06" fill="#0b2a12" opacity="0.45"/>
+    <path d="M-0.03,0.3 L-0.02,0.02 L0.03,0.02 L0.04,0.3 Z" fill="#5a3418"/>
+    <circle cx="0.05" cy="-0.06" r="0.2" fill="${d}"/><circle cx="-0.1" cy="0.02" r="0.14" fill="${m}"/><circle cx="0.12" cy="0.04" r="0.13" fill="${d}"/>
+    <circle cx="-0.02" cy="-0.12" r="0.15" fill="${m}"/><circle cx="-0.06" cy="-0.16" r="0.08" fill="${l}"/>
+  </g>`;
+}
+
+function logPile(x: number, y: number, s: number): string {
+  const end = (cx: number, cy: number) =>
+    `<circle cx="${cx}" cy="${cy}" r="0.075" fill="url(#g-endgrain)" stroke="#5c3618" stroke-width="0.015"/><circle cx="${cx}" cy="${cy}" r="0.04" fill="none" stroke="#b9854a" stroke-width="0.008"/>`;
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <ellipse cx="0.02" cy="0.13" rx="0.3" ry="0.07" fill="#0b2a12" opacity="0.5"/>
+    <rect x="-0.3" y="-0.02" width="0.5" height="0.15" rx="0.07" fill="url(#g-bark)"/>
+    <rect x="-0.26" y="-0.15" width="0.44" height="0.15" rx="0.07" fill="url(#g-bark)"/>
+    ${end(0.2, 0.055)}${end(0.18, -0.075)}
+    <ellipse cx="-0.42" cy="0.06" rx="0.1" ry="0.05" fill="#8a5a2c"/><rect x="-0.52" y="0.06" width="0.2" height="0.07" fill="#6b4220"/><ellipse cx="-0.42" cy="0.06" rx="0.1" ry="0.045" fill="url(#g-endgrain)"/>
+    <path d="M-0.42,0.04 L-0.33,-0.2" stroke="#7a4a24" stroke-width="0.035" stroke-linecap="round"/>
+    <path d="M-0.36,-0.22 L-0.26,-0.2 L-0.29,-0.12 Z" fill="#cfd7e0" stroke="#5b6672" stroke-width="0.012"/>
+  </g>`;
+}
+
+function forestScene(r: () => number): string {
+  const out: string[] = [];
+  // dark undergrowth texture
+  let floor = '';
+  for (let i = 0; i < 14; i++) floor += `<ellipse cx="${(-0.8 + r() * 1.6).toFixed(2)}" cy="${(-0.8 + r() * 1.6).toFixed(2)}" rx="${(0.15 + r() * 0.2).toFixed(2)}" ry="${(0.08 + r() * 0.1).toFixed(2)}" fill="#1a4a22" opacity="0.35"/>`;
+  out.push(`<g clip-path="url(#clip-hex)">${floor}</g>`);
+  const pts: [number, number][] = [];
+  for (let gy = -0.62; gy <= 0.66; gy += 0.2) {
+    for (let gx = -0.78; gx <= 0.78; gx += 0.21) {
+      const x = gx + (r() - 0.5) * 0.1 + (Math.round(gy * 5) % 2 ? 0.1 : 0);
+      const y = gy + (r() - 0.5) * 0.08;
+      if (Math.abs(x) * 0.5 + Math.abs(y) > 0.8 || Math.abs(x) > 0.78) continue; // inside hex
+      if (Math.hypot(x, y) < 0.4) continue; // keep the number token clear
+      if (x > 0.15 && x < 0.7 && y > 0.28 && y < 0.66) continue; // room for the log pile
+      pts.push([x, y]);
+    }
+  }
+  pts.sort((a, b) => a[1] - b[1]);
+  for (const [x, y] of pts) {
+    const k = r();
+    const s = 0.42 + r() * 0.16;
+    out.push(k < 0.12 ? autumnTree(x, y, s * 0.95, true) : k < 0.2 ? autumnTree(x, y, s * 0.95, false) : pine(x, y, s, (Math.floor(r() * 3) as 0 | 1 | 2)));
+  }
+  out.push(logPile(0.42, 0.48, 0.62));
+  return out.join('');
+}
+
+function mountainScene(r: () => number): string {
+  const peakShape = (x: number, y: number, w: number, h: number, lit: string, dark: string, snow: boolean, far: boolean) => {
+    const top = `${x + w * 0.05},${y - h}`;
+    const left = `${x - w},${y}`;
+    const right = `${x + w},${y}`;
+    const mid = `${x + w * 0.18},${y}`;
+    const cap = snow
+      ? `<polygon points="${top} ${x - w * 0.32},${y - h * 0.62} ${x - w * 0.15},${y - h * 0.68} ${x - w * 0.02},${y - h * 0.58} ${x + w * 0.12},${y - h * 0.7} ${x + w * 0.36},${y - h * 0.6}" fill="#f7fbff"/>
+         <polygon points="${top} ${x + w * 0.36},${y - h * 0.6} ${x + w * 0.12},${y - h * 0.7} ${x + w * 0.08},${y - h * 0.85}" fill="#b9cde3"/>`
+      : '';
+    const strata = far
+      ? ''
+      : `<path d="M${x - w * 0.55},${y - h * 0.25} l${w * 0.25},-${h * 0.06} M${x - w * 0.35},${y - h * 0.42} l${w * 0.2},-${h * 0.05} M${x + w * 0.35},${y - h * 0.3} l${w * 0.22},${h * 0.08}" stroke="${dark}" stroke-width="0.02" opacity="0.7"/>`;
+    return `<polygon points="${left} ${top} ${mid}" fill="${lit}"/><polygon points="${top} ${right} ${mid}" fill="${dark}"/>${cap}${strata}`;
+  };
+  const crystal = (x: number, y: number, s: number) =>
+    `<g transform="translate(${x} ${y}) scale(${s})">
+      <ellipse cx="0" cy="0.06" rx="0.14" ry="0.04" fill="#1b2430" opacity="0.5"/>
+      <polygon points="-0.08,0.05 -0.05,-0.14 0,-0.2 0.03,0.05" fill="#9fd8ff" stroke="#3a6f99" stroke-width="0.012"/>
+      <polygon points="0,0.05 0.05,-0.1 0.1,-0.06 0.1,0.05" fill="#6fb6e8" stroke="#3a6f99" stroke-width="0.012"/>
+      <polygon points="-0.05,-0.14 0,-0.2 -0.02,-0.02" fill="#e6f6ff"/>
+      <path d="M0.12,-0.2 l0,0.08 M0.08,-0.16 l0.08,0" stroke="#fff" stroke-width="0.018" stroke-linecap="round"/>
+    </g>`;
+  const mine = (x: number, y: number, s: number) =>
+    `<g transform="translate(${x} ${y}) scale(${s})">
+      <ellipse cx="0.02" cy="0.16" rx="0.42" ry="0.07" fill="#1b2430" opacity="0.5"/>
+      <path d="M-0.16,0.15 L-0.16,-0.04 Q0,-0.22 0.16,-0.04 L0.16,0.15 Z" fill="#14100c"/>
+      <path d="M-0.19,0.15 L-0.19,-0.06 M0.19,0.15 L0.19,-0.06" stroke="#7a4a24" stroke-width="0.06"/>
+      <path d="M-0.23,-0.08 L0.23,-0.08" stroke="#8a5a2c" stroke-width="0.07" stroke-linecap="round"/>
+      <path d="M-0.05,0.15 L0.42,0.15 M-0.02,0.19 L0.45,0.19" stroke="#6b737e" stroke-width="0.02"/>
+      <g transform="translate(0.3 0.08)">
+        <path d="M-0.12,-0.06 L0.12,-0.06 L0.09,0.06 L-0.09,0.06 Z" fill="#7c4a26" stroke="#3a2210" stroke-width="0.015"/>
+        <circle cx="-0.06" cy="0.075" r="0.025" fill="#2b2b2b"/><circle cx="0.06" cy="0.075" r="0.025" fill="#2b2b2b"/>
+        <polygon points="-0.1,-0.06 -0.06,-0.14 0,-0.1 0.05,-0.15 0.1,-0.06" fill="url(#g-ore-mid)"/>
+        <polygon points="-0.06,-0.14 0,-0.1 -0.03,-0.07" fill="#e3eef8"/><circle cx="0.05" cy="-0.11" r="0.012" fill="#fff"/>
+      </g>
+    </g>`;
+  return [
+    `<g clip-path="url(#clip-hex)"><ellipse cx="0" cy="0.55" rx="1" ry="0.35" fill="#4c535d" opacity="0.35"/></g>`,
+    peakShape(-0.42, -0.05, 0.36, 0.5, '#c7ced8', '#8a939f', true, true),
+    peakShape(0.45, -0.1, 0.33, 0.45, '#c2c9d3', '#858e9a', true, true),
+    peakShape(-0.02, 0.38, 0.72, 0.98, '#b3bcc7', '#59626e', true, false),
+    peakShape(-0.55, 0.5, 0.3, 0.42, '#a6afba', '#4e5762', false, false),
+    crystal(-0.5, 0.52, 0.9),
+    crystal(-0.3, 0.6, 0.6),
+    mine(0.38, 0.45, 0.72),
+  ].join('');
+}
+
+// ---------- Feature scenes for the other terrains ----------
+/** Random points inside the tile, clear of the number token and of `avoid` areas, back-to-front. */
+function scatter(r: () => number, n: number, minDist: number, avoid: (x: number, y: number) => boolean = () => false): [number, number][] {
+  const pts: [number, number][] = [];
+  for (let t = 0; pts.length < n && t < 400; t++) {
+    const x = -0.78 + r() * 1.56;
+    const y = -0.72 + r() * 1.44;
+    if (Math.abs(x) > 0.76 || Math.abs(x) * 0.5 + Math.abs(y) > 0.78) continue;
+    if (Math.hypot(x, y) < 0.4 || avoid(x, y)) continue;
+    if (pts.some(([px, py]) => Math.hypot(px - x, py - y) < minDist)) continue;
+    pts.push([x, y]);
+  }
+  return pts.sort((p, q) => p[1] - q[1]);
+}
+
+const inFeature = (x: number, y: number, fx: number, fy: number, rad: number) => Math.hypot(x - fx, y - fy) < rad;
+
+function hillBand(y: number, color: string, amp: number, r: () => number): string {
+  let d = `M-1.2,${y}`;
+  for (let x = -1.2; x <= 1.2; x += 0.3) d += ` Q${(x + 0.15).toFixed(2)},${(y - amp * (0.5 + r())).toFixed(2)} ${(x + 0.3).toFixed(2)},${y}`;
+  return `<path d="${d} L1.2,1.2 L-1.2,1.2 Z" fill="${color}"/>`;
+}
+
+function barn(x: number, y: number, s: number): string {
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <ellipse cx="0.04" cy="0.17" rx="0.3" ry="0.06" fill="#1f3d12" opacity="0.45"/>
+    <polygon points="-0.2,0.16 0.08,0.16 0.08,-0.04 -0.06,-0.16 -0.2,-0.04" fill="#c8402f" stroke="#5a1a12" stroke-width="0.015"/>
+    <polygon points="0.08,0.16 0.22,0.08 0.22,-0.1 0.08,-0.04" fill="#8f2a1e" stroke="#5a1a12" stroke-width="0.015"/>
+    <polygon points="-0.06,-0.16 0.08,-0.22 0.22,-0.1 0.08,-0.04" fill="#5a4a40" stroke="#2b221d" stroke-width="0.015"/>
+    <polygon points="-0.22,-0.03 -0.06,-0.18 0.1,-0.04" fill="none" stroke="#f1e4c4" stroke-width="0.02"/>
+    <rect x="-0.12" y="0.03" width="0.12" height="0.13" fill="#f1e4c4"/><path d="M-0.12,0.03 L0,0.16 M0,0.03 L-0.12,0.16" stroke="#c8402f" stroke-width="0.015"/>
+  </g>`;
+}
+
+function fence(x: number, y: number, s: number): string {
+  let posts = '';
+  for (let i = 0; i < 5; i++) posts += `<rect x="${-0.3 + i * 0.15}" y="${-0.09 + i * 0.02}" width="0.03" height="0.14" fill="#8a5a2c" stroke="#4a2d14" stroke-width="0.01"/>`;
+  return `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-0.31,-0.05 L0.32,0.03 M-0.31,0.0 L0.32,0.08" stroke="#a87642" stroke-width="0.025"/>${posts}</g>`;
+}
+
+function pastureScene(r: () => number): string {
+  const out = [`<g clip-path="url(#clip-hex)">${hillBand(-0.35, '#b6e07c', 0.18, r)}${hillBand(0.15, '#8fcb5c', 0.16, r)}${hillBand(0.55, '#7cbc4c', 0.14, r)}</g>`];
+  for (let i = 0; i < 14; i++) out.push(grassTuft(-0.72 + r() * 1.44, -0.62 + r() * 1.24, 0.8));
+  for (let i = 0; i < 16; i++) out.push(`<circle cx="${(-0.7 + r() * 1.4).toFixed(2)}" cy="${(-0.6 + r() * 1.2).toFixed(2)}" r="0.022" fill="${['#fff6a8', '#ffffff', '#ffb3d1', '#c9b6ff'][Math.floor(r() * 4)]}"/>`);
+  out.push(fence(-0.42, -0.5, 0.8));
+  for (const [x, y] of scatter(r, 5, 0.3, (x, y) => inFeature(x, y, 0.45, 0.42, 0.3) || inFeature(x, y, -0.42, -0.5, 0.25))) out.push(sheep(x, y, 0.62 + r() * 0.12, r() < 0.5));
+  out.push(barn(0.45, 0.42, 0.85));
+  return out.join('');
+}
+
+function windmill(x: number, y: number, s: number, angle: number): string {
+  const blade = (a: number) => `<g transform="rotate(${a})"><rect x="-0.018" y="-0.3" width="0.036" height="0.3" fill="#7a4a24"/><rect x="0.018" y="-0.28" width="0.07" height="0.22" fill="#f6efe0" stroke="#7a4a24" stroke-width="0.01"/></g>`;
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <ellipse cx="0.04" cy="0.22" rx="0.2" ry="0.05" fill="#5a3d0a" opacity="0.45"/>
+    <polygon points="-0.11,0.22 -0.07,-0.14 0.07,-0.14 0.11,0.22" fill="#efe3c8" stroke="#6b4a2a" stroke-width="0.015"/>
+    <polygon points="0.02,0.22 0.03,-0.14 0.07,-0.14 0.11,0.22" fill="#cdbb95"/>
+    <polygon points="-0.1,-0.14 0,-0.26 0.1,-0.14" fill="#9c3d2a" stroke="#5a1a12" stroke-width="0.015"/>
+    <rect x="-0.03" y="0.1" width="0.06" height="0.12" fill="#6b4a2a"/>
+    <g transform="translate(0 -0.15) rotate(${angle})">${blade(0)}${blade(90)}${blade(180)}${blade(270)}<circle r="0.03" fill="#4a2d14"/></g>
+  </g>`;
+}
+
+function fieldsScene(r: () => number): string {
+  let rows = '';
+  for (let i = -7; i <= 7; i++) rows += `<path d="M-1.2,${(i * 0.14).toFixed(2)} Q0,${(i * 0.14 - 0.1).toFixed(2)} 1.2,${(i * 0.14 + 0.06).toFixed(2)}" stroke="${i % 2 ? '#d29a2e' : '#f7d978'}" stroke-width="0.08" fill="none"/>`;
+  const out = [`<g clip-path="url(#clip-hex)">${rows}</g>`];
+  for (const [x, y] of scatter(r, 22, 0.13, (x, y) => inFeature(x, y, -0.42, -0.36, 0.3))) out.push(wheatStalk(x, y, 0.32 + r() * 0.08, (r() - 0.5) * 18));
+  for (const [x, y] of scatter(r, 3, 0.4, (x, y) => inFeature(x, y, -0.42, -0.36, 0.35))) out.push(sheaf(x, y, 0.5));
+  out.push(windmill(-0.42, -0.36, 1.0, Math.floor(r() * 90)));
+  return out.join('');
+}
+
+function kiln(x: number, y: number, s: number): string {
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <ellipse cx="0.04" cy="0.17" rx="0.3" ry="0.06" fill="#3a1608" opacity="0.5"/>
+    <path d="M-0.22,0.16 Q-0.22,-0.18 0,-0.2 Q0.22,-0.18 0.22,0.16 Z" fill="#b5532f" stroke="#5a1f0c" stroke-width="0.02"/>
+    <path d="M0.02,-0.2 Q0.22,-0.18 0.22,0.16 L0.06,0.16 Z" fill="#8a3a1e"/>
+    <path d="M-0.16,-0.02 L0.16,-0.02 M-0.2,0.08 L0.2,0.08 M-0.08,-0.12 L0.1,-0.12 M-0.06,-0.02 L-0.06,0.08 M0.07,0.08 L0.07,0.16 M0.02,-0.12 L0.02,-0.02" stroke="#5a1f0c" stroke-width="0.012" opacity="0.7"/>
+    <path d="M-0.09,0.16 L-0.09,0.04 Q0,-0.04 0.09,0.04 L0.09,0.16 Z" fill="#2a0f05"/>
+    <path d="M-0.06,0.16 Q-0.04,0.06 0,0.08 Q0.04,0.04 0.06,0.16 Z" fill="#ff9a2e"/><path d="M-0.03,0.16 Q0,0.09 0.03,0.16 Z" fill="#ffe066"/>
+    <rect x="0.08" y="-0.36" width="0.07" height="0.2" fill="#8a3a1e" stroke="#5a1f0c" stroke-width="0.015"/>
+    <circle cx="0.14" cy="-0.44" r="0.05" fill="#d8d2cc" opacity="0.8"/><circle cx="0.2" cy="-0.52" r="0.065" fill="#e6e1dc" opacity="0.7"/><circle cx="0.28" cy="-0.6" r="0.08" fill="#efebe7" opacity="0.6"/>
+  </g>`;
+}
+
+function hillsScene(r: () => number): string {
+  const out = [`<g clip-path="url(#clip-hex)">${hillBand(-0.3, '#e19a6c', 0.22, r)}${hillBand(0.2, '#cf7b4c', 0.2, r)}${hillBand(0.6, '#b8653b', 0.15, r)}</g>`];
+  for (let i = 0; i < 10; i++) out.push(`<path d="M${(-0.7 + r() * 1.4).toFixed(2)},${(-0.6 + r() * 1.2).toFixed(2)} q0.06,-0.03 0.12,0" stroke="#8a3e22" stroke-width="0.02" fill="none" opacity="0.6"/>`);
+  for (const [x, y] of scatter(r, 3, 0.4, (x, y) => inFeature(x, y, 0.42, -0.38, 0.38))) out.push(mound(x, y, 0.75));
+  for (const [x, y] of scatter(r, 3, 0.35, (x, y) => inFeature(x, y, 0.42, -0.38, 0.38))) out.push(brickStack(x, y, 0.95));
+  out.push(kiln(0.42, -0.38, 0.95));
+  return out.join('');
+}
+
+function palm(x: number, y: number, s: number): string {
+  const leaf = (a: number) => `<path d="M0,-0.3 Q${0.18 * Math.cos(a)},${-0.42 + 0.1 * Math.sin(a)} ${0.3 * Math.cos(a)},${-0.26 + 0.12 * Math.abs(Math.sin(a))}" stroke="#3f8a3a" stroke-width="0.06" fill="none" stroke-linecap="round"/>`;
+  return `<g transform="translate(${x} ${y}) scale(${s})"><path d="M0,0.12 Q0.06,-0.1 0,-0.3" stroke="#8a5a2c" stroke-width="0.05" fill="none"/>${[0, 0.8, 2.3, 3.1, -0.5].map(leaf).join('')}<circle cx="0.02" cy="-0.28" r="0.03" fill="#6b4220"/></g>`;
+}
+
+function desertScene(r: () => number): string {
+  const out = [`<g clip-path="url(#clip-hex)">${hillBand(-0.3, '#f6e4b2', 0.16, r)}${hillBand(0.2, '#ecd29a', 0.18, r)}${hillBand(0.62, '#dfbf80', 0.14, r)}</g>`];
+  for (let i = 0; i < 12; i++) {
+    const x = -0.7 + r() * 1.4;
+    const y = -0.6 + r() * 1.2;
+    out.push(`<path d="M${x.toFixed(2)},${y.toFixed(2)} q0.08,-0.04 0.16,0" stroke="#c9a865" stroke-width="0.015" fill="none" opacity="0.7"/>`);
+  }
+  out.push(`<ellipse cx="-0.4" cy="0.46" rx="0.2" ry="0.08" fill="#4fa8d8" stroke="#2f7fb7" stroke-width="0.015"/><ellipse cx="-0.44" cy="0.44" rx="0.08" ry="0.025" fill="#bfe6fb" opacity="0.8"/>`);
+  out.push(palm(-0.3, 0.42, 0.9), palm(-0.52, 0.44, 0.7));
+  for (const [x, y] of scatter(r, 2, 0.45, (x, y) => inFeature(x, y, -0.4, 0.45, 0.35))) out.push(cactus(x, y, 0.62));
+  for (const [x, y] of scatter(r, 3, 0.3, (x, y) => inFeature(x, y, -0.4, 0.45, 0.35))) out.push(rock(x, y, 0.9));
+  return out.join('');
+}
+
+function goldScene(r: () => number): string {
+  const out = [`<g clip-path="url(#clip-hex)">${hillBand(-0.2, '#ffe9a0', 0.2, r)}${hillBand(0.35, '#f2c94c', 0.18, r)}</g>`];
+  for (const [x, y] of scatter(r, 4, 0.32)) out.push(rock(x, y, 1.1), `<path d="M${x - 0.06},${y} l0.05,-0.04 l0.05,0.02" stroke="#ffd700" stroke-width="0.02" fill="none"/>`);
+  for (const [x, y] of scatter(r, 4, 0.3)) out.push(nugget(x, y, 0.55));
+  for (let i = 0; i < 6; i++) {
+    const [x, y] = [-0.65 + r() * 1.3, -0.55 + r() * 1.1];
+    out.push(`<path d="M${x},${y - 0.05} l0,0.1 M${x - 0.05},${y} l0.1,0" stroke="#fffbe0" stroke-width="0.02" stroke-linecap="round"/>`);
+  }
+  return out.join('');
+}
+
+/** Each terrain is a small scene with a "signature" object showing what it produces. */
 export function terrainArt(t: Terrain, seed: number): string {
   const r = prng(seed * 7919 + 17);
-  const spots: [number, number][] = [];
-  const want = t === 'forest' ? 9 : t === 'fields' ? 8 : t === 'pasture' ? 7 : t === 'mountains' ? 3 : t === 'hills' ? 4 : 5;
-  for (let tries = 0; spots.length < want && tries < 200; tries++) {
-    const a = r() * Math.PI * 2;
-    const d = 0.42 + r() * 0.35;
-    const x = Math.cos(a) * d;
-    const y = Math.sin(a) * d * 0.95;
-    if (Math.abs(x) > 0.72 || Math.abs(y) > 0.66 || Math.abs(x) * 0.5 + Math.abs(y) > 0.82) continue;
-    if (spots.some(([sx, sy]) => Math.hypot(sx - x, sy - y) < (t === 'mountains' ? 0.42 : t === 'hills' ? 0.34 : 0.24))) continue;
-    spots.push([x, y]);
+  switch (t) {
+    case 'sea':
+      return waves(seed);
+    case 'forest':
+      return forestScene(r);
+    case 'mountains':
+      return mountainScene(r);
+    case 'pasture':
+      return pastureScene(r);
+    case 'fields':
+      return fieldsScene(r);
+    case 'hills':
+      return hillsScene(r);
+    case 'desert':
+      return desertScene(r);
+    case 'gold':
+      return goldScene(r);
   }
-  spots.sort((a, b) => a[1] - b[1]);
-  const out: string[] = [];
-  if (t === 'fields') {
-    // ploughed rows clipped to the tile
-    let rows = '';
-    for (let i = -6; i <= 6; i++) rows += `<path d="M-1.2,${i * 0.16} Q0,${i * 0.16 - 0.08} 1.2,${i * 0.16 + 0.05}" stroke="${i % 2 ? '#d9ab3e' : '#f5d777'}" stroke-width="0.07" fill="none" opacity="0.55"/>`;
-    out.push(`<g clip-path="url(#clip-hex)">${rows}</g>`);
-  }
-  if (t === 'pasture') for (let i = 0; i < 10; i++) out.push(grassTuft(-0.7 + r() * 1.4, -0.6 + r() * 1.2, 0.9));
-  if (t === 'sea') return waves(seed);
-  spots.forEach(([x, y], i) => {
-    const s = 0.75 + r() * 0.25;
-    switch (t) {
-      case 'forest':
-        out.push(i % 3 === 2 ? roundTree(x, y, s * 0.85) : conifer(x, y, s * 0.85));
-        break;
-      case 'pasture':
-        out.push(i < 3 ? sheep(x, y, s * 0.55, r() < 0.5) : `<circle cx="${x}" cy="${y}" r="0.025" fill="${r() < 0.5 ? '#fff6a8' : '#f2f2f2'}"/>`);
-        break;
-      case 'fields':
-        out.push(i % 3 === 0 ? sheaf(x, y, s * 0.55) : wheatStalk(x, y, s * 0.45, (r() - 0.5) * 20));
-        break;
-      case 'mountains':
-        out.push(peak(x, y, s * 0.95));
-        break;
-      case 'hills':
-        out.push(i % 2 ? brickStack(x, y, s * 0.9) : mound(x, y, s * 0.8));
-        break;
-      case 'desert':
-        out.push(i === 1 ? cactus(x, y, s * 0.6) : i % 2 ? rock(x, y, s) : dune(x, y, s * 0.9));
-        break;
-      case 'gold':
-        out.push(i % 2 ? nugget(x, y, s * 0.7) : rock(x, y, s));
-        break;
-    }
-  });
-  return out.join('');
 }
 
 /** A tile with thickness: side wall, lit top, decorations, bevelled rim. */

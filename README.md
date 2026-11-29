@@ -53,6 +53,7 @@ players get the other characters.
 | Large Isle | 3–4 | 12 | 30-hex board of the 5–6 player extension |
 | Balanced Isle | 2–4 | 10 | Same tiles, arranged by an optimiser for fairness |
 | Grand Isle | 3–4 | 11 | Original 24-hex design for 4 players |
+| Claude's Isle | 3–4 | 10 | Designed and playtested by AI (see docs/claudes-isle.md) |
 | Duel Isle | 2 | 9 | Original 16-hex design for one-on-one games |
 
 Every random map can use *Official spiral*, *Random* (no adjacent 6/8) or *Balanced (calculated)*

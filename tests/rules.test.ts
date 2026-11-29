@@ -343,3 +343,21 @@ describe('board variations', () => {
     expect(s.players[0].roadsLeft).toBe(20);
   });
 });
+
+describe("Claude's Isle", () => {
+  it('is a fixed, rule-valid map', () => {
+    const b = generateMap(getScenario('claude'), 1).board;
+    const b2 = generateMap(getScenario('claude'), 77).board;
+    expect(b2.hexes.map((h) => [h.terrain, h.number])).toEqual(b.hexes.map((h) => [h.terrain, h.number]));
+    const land = b.hexes.filter((h) => h.terrain !== 'sea');
+    expect(land).toHaveLength(23);
+    expect(land.filter((h) => h.terrain === 'desert')).toHaveLength(1);
+    for (const h of land) if (h.number === 6 || h.number === 8) for (const n of h.neighbors) expect([6, 8]).not.toContain(b.hexes[n].number);
+    expect(b.harbors).toHaveLength(10);
+    const seen = new Set<number>();
+    for (const hb of b.harbors) for (const v of b.edges[hb.edge].v) {
+      expect(seen.has(v)).toBe(false);
+      seen.add(v);
+    }
+  });
+});
