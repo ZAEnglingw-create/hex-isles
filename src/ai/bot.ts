@@ -9,6 +9,12 @@ import {
   legalSettlements,
   legalSetupRoads,
   legalSetupSettlements,
+  legalSetupShips,
+  legalShips,
+  legalPirateHexes,
+  longestRoadLength,
+  shipOwnersOnHex,
+  vertexIsland,
   playableDevCards,
   publicVP,
   totalVP,
@@ -110,9 +116,15 @@ export function incomeOf(board: Board, state: GameState, pid: number): ResourceC
     if (b.owner !== pid) continue;
     for (const h of board.vertices[Number(v)].hexes) {
       const hex = board.hexes[h];
+      if (!hex.number || h === state.robberHex) continue;
+      const amount = (PIPS[hex.number] / 36) * (b.type === 'city' ? 2 : 1);
+      if (hex.terrain === 'gold') {
+        for (const r of RESOURCES) inc[r] += amount / 5; // resource of choice
+        continue;
+      }
       const r = TERRAIN_RESOURCE[hex.terrain];
-      if (!r || !hex.number || h === state.robberHex) continue;
-      inc[r] += (PIPS[hex.number] / 36) * (b.type === 'city' ? 2 : 1);
+      if (!r) continue;
+      inc[r] += amount;
     }
   }
   return inc;
@@ -146,6 +158,12 @@ function spotValue(c: Ctx, v: number, pid = c.pid, forSetup = false): number {
   const seen = new Set<Resource>();
   for (const h of vert.hexes) {
     const hex = board.hexes[h];
+    if (hex.terrain === 'gold' && hex.number) {
+      // gold pays any resource: worth a little more than the best single resource
+      const robbedG = h === c.state.robberHex && !forSetup ? 0.4 : 1;
+      pipsVal += PIPS[hex.number] * 1.35 * robbedG;
+      continue;
+    }
     const r = TERRAIN_RESOURCE[hex.terrain];
     if (!r || !hex.number) continue;
     const robbed = h === c.state.robberHex && !forSetup ? 0.4 : 1;
@@ -166,56 +184,118 @@ function spotValue(c: Ctx, v: number, pid = c.pid, forSetup = false): number {
     harbor *= c.style.harbor;
   }
   const lateFactor = 1 - 0.55 * c.progress;
-  return (pipsVal * 0.085 + seen.size * 0.08) * lateFactor + harbor * lateFactor;
+  return (pipsVal * 0.085 + seen.size * 0.08) * lateFactor + harbor * lateFactor + islandBonus(c, v, pid);
+}
+
+/** Seafarers: VP a settlement at `v` would earn as the first one on a new island. */
+function islandBonus(c: Ctx, v: number, pid = c.pid): number {
+  const sf = c.board.seafarers;
+  if (!sf || !sf.islandBonusVP) return 0;
+  const isl = vertexIsland(c.board, v);
+  const home = c.state.homeIslands?.[pid] ?? [];
+  const done = c.state.bonusIslands?.[pid] ?? [];
+  if (home.length === 0 || home.includes(isl) || done.includes(isl)) return 0;
+  return sf.islandBonusVP;
 }
 
 // ------------------------------------------------------------------------------------------------
-// Road path search (0-1 BFS): distance in new roads from my network to every vertex.
+// Route search (0-1 BFS): fewest new roads/ships from my network to every vertex. In Seafarers a
+// route can switch between roads and ships only at one of my buildings, and avoids the pirate.
 // ------------------------------------------------------------------------------------------------
 interface PathInfo {
   dist: Map<number, number>;
   firstEdge: Map<number, number>;
+  firstShip: Map<number, boolean>; // is the first new piece a ship?
+  ships: Map<number, number>; // new ships on the best route
 }
 
 function roadPaths(board: Board, state: GameState, pid: number, maxDist = 4): PathInfo {
+  const sea = !!board.seafarers;
   const dist = new Map<number, number>();
   const firstEdge = new Map<number, number>();
+  const firstShip = new Map<number, boolean>();
+  const ships = new Map<number, number>();
+  // search state = vertex * 2 + mode (0 road, 1 ship)
+  const sd = new Map<number, number>();
+  const sFirst = new Map<number, number>();
+  const sFirstShip = new Map<number, boolean>();
+  const sShips = new Map<number, number>();
   const deque: number[] = [];
   const oppAt = (v: number) => {
     const b = state.buildings[v];
     return !!b && b.owner !== pid;
   };
+  const ownAt = (v: number) => state.buildings[v]?.owner === pid;
+  const pirate = sea && state.pirateHex !== null && state.pirateHex !== undefined ? new Set(board.hexes[state.pirateHex].edges) : new Set<number>();
+  const record = (v: number, key: number) => {
+    const d = sd.get(key)!;
+    if (d < (dist.get(v) ?? Infinity) || (d === dist.get(v) && (sShips.get(key) ?? 0) < (ships.get(v) ?? Infinity))) {
+      dist.set(v, d);
+      const fe = sFirst.get(key);
+      if (fe !== undefined) {
+        firstEdge.set(v, fe);
+        firstShip.set(v, sFirstShip.get(key)!);
+      }
+      ships.set(v, sShips.get(key) ?? 0);
+    }
+  };
   for (const v of board.vertices) {
-    const b = state.buildings[v.id];
-    const mine = (b && b.owner === pid) || (!oppAt(v.id) && v.edges.some((e) => state.roads[e] === pid));
-    if (mine) {
-      dist.set(v.id, 0);
-      deque.push(v.id);
+    const own = ownAt(v.id);
+    const viaRoad = own || (!oppAt(v.id) && v.edges.some((e) => state.roads[e] === pid));
+    const viaShip = sea && (own || (!oppAt(v.id) && v.edges.some((e) => state.ships?.[e] === pid)));
+    if (viaRoad) {
+      sd.set(v.id * 2, 0);
+      deque.push(v.id * 2);
+    }
+    if (viaShip) {
+      sd.set(v.id * 2 + 1, 0);
+      deque.push(v.id * 2 + 1);
     }
   }
   while (deque.length) {
-    const u = deque.shift()!;
-    const du = dist.get(u)!;
+    const key = deque.shift()!;
+    const u = key >> 1;
+    const mode = key & 1;
+    const du = sd.get(key)!;
+    record(u, key);
     if (du >= maxDist) continue;
     if (oppAt(u) && du > 0) continue;
     for (const e of board.vertices[u].edges) {
       const edge = board.edges[e];
-      if (!edge.land) continue;
-      const owner = state.roads[e];
-      if (owner !== undefined && owner !== pid) continue;
-      const w = owner === pid ? 0 : 1;
+      let w: number;
+      if (mode === 0) {
+        if (!edge.land) continue;
+        const owner = state.roads[e];
+        if ((owner !== undefined && owner !== pid) || state.ships?.[e] !== undefined) continue;
+        w = owner === pid ? 0 : 1;
+      } else {
+        if (!edge.sea) continue;
+        const owner = state.ships?.[e];
+        if ((owner !== undefined && owner !== pid) || state.roads[e] !== undefined) continue;
+        if (owner === undefined && pirate.has(e)) continue;
+        w = owner === pid ? 0 : 1;
+      }
       const v = edge.v[0] === u ? edge.v[1] : edge.v[0];
       const nd = du + w;
-      if (nd < (dist.get(v) ?? Infinity)) {
-        dist.set(v, nd);
-        const fe = w === 1 && du === 0 ? e : firstEdge.get(u);
-        if (fe !== undefined) firstEdge.set(v, fe);
-        if (w === 0) deque.unshift(v);
-        else deque.push(v);
+      // at one of my buildings a route may continue in the other mode
+      const modes = sea && ownAt(v) ? [mode, 1 - mode] : [mode];
+      for (const m of modes) {
+        const nk = v * 2 + m;
+        if (nd < (sd.get(nk) ?? Infinity)) {
+          sd.set(nk, nd);
+          const fe = w === 1 && du === 0 ? e : sFirst.get(key);
+          if (fe !== undefined) {
+            sFirst.set(nk, fe);
+            sFirstShip.set(nk, w === 1 && du === 0 ? mode === 1 : sFirstShip.get(key)!);
+          }
+          sShips.set(nk, (sShips.get(key) ?? 0) + (w === 1 && mode === 1 ? 1 : 0));
+          if (w === 0) deque.unshift(nk);
+          else deque.push(nk);
+        }
       }
     }
   }
-  return { dist, firstEdge };
+  return { dist, firstEdge, firstShip, ships };
 }
 
 function distanceOk(board: Board, state: GameState, v: number): boolean {
@@ -294,13 +374,16 @@ function buildGoals(c: Ctx): Goal[] {
     goals.push({ kind: 'city', target: v, cost: COSTS.city, value, utility: 0, label: `city at ${v}` });
   }
   if (me.settlementsLeft > 0) {
-    const paths = roadPaths(board, state, pid, 4);
+    const reach = board.seafarers ? 6 : 4;
+    const paths = roadPaths(board, state, pid, reach);
     for (const [v, d] of paths.dist) {
       if (!distanceOk(board, state, v)) continue;
-      if (d > Math.min(3, me.roadsLeft)) continue;
-      const contested = d >= 2 ? 0.8 : 1;
-      const value = (1 * urgency + spotValue(c, v) + opponentsWant(c, v)) * style.settlement * contested - d * 0.12;
-      const cost = addCost(COSTS.settlement, COSTS.road, d);
+      const nShips = paths.ships.get(v) ?? 0;
+      const nRoads = d - nShips;
+      if (nRoads > me.roadsLeft || nShips > (me.shipsLeft ?? 0) || d > (board.seafarers ? 6 : 3)) continue;
+      const contested = d >= 2 ? (board.seafarers ? 0.88 : 0.8) : 1;
+      const value = (1 * urgency + spotValue(c, v) + opponentsWant(c, v)) * style.settlement * contested - d * (board.seafarers ? 0.08 : 0.12);
+      const cost = addCost(addCost(COSTS.settlement, COSTS.road, nRoads), COSTS.ship, nShips);
       goals.push({ kind: 'settlement', target: v, cost, value, utility: 0, label: `settlement at ${v} (+${d} roads)` });
     }
   }
@@ -347,25 +430,7 @@ function bestRoadExtension(c: Ctx): number | null {
 }
 
 function longestQuick(board: Board, state: GameState, pid: number): number {
-  // local import avoided to keep bot standalone: simple DFS (same as engine)
-  const visited = new Set<number>();
-  const dfs = (v: number): number => {
-    let best = 0;
-    for (const e of board.vertices[v].edges) {
-      if (state.roads[e] !== pid || visited.has(e)) continue;
-      const [a, b] = board.edges[e].v;
-      const o = a === v ? b : a;
-      visited.add(e);
-      const bl = state.buildings[o];
-      const len = 1 + (bl && bl.owner !== pid ? 0 : dfs(o));
-      visited.delete(e);
-      best = Math.max(best, len);
-    }
-    return best;
-  };
-  let best = 0;
-  for (const e of board.edges) if (state.roads[e.id] === pid) for (const v of e.v) best = Math.max(best, dfs(v));
-  return best;
+  return longestRoadLength(board, state, pid);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -406,19 +471,63 @@ function rankSetupSettlements(c: Ctx): number[] {
   return ranked.sort((a, b) => b[1] - a[1]).map((x) => x[0]);
 }
 
+/** Seafarers: is a starting ship better than a road? Returns the ship edge or null. */
+function setupShip(c: Ctx, roadScore: number): number | null {
+  const { board, state } = c;
+  const ships = legalSetupShips(board, state);
+  if (!ships.length) return null;
+  let best: number | null = null;
+  let bestScore = roadScore;
+  for (const e of ships) {
+    const [a, b] = board.edges[e].v;
+    const start = state.buildings[a] ? b : a;
+    // best spot reachable within 3 more sea edges (other islands count their bonus)
+    const seen = new Set([start]);
+    let frontier = [start];
+    let score = 0;
+    for (let d = 0; d < 4 && frontier.length; d++) {
+      const next: number[] = [];
+      for (const v of frontier) {
+        if (distanceOk(board, state, v)) score = Math.max(score, (spotValue(c, v, c.pid, true) + islandBonus(c, v) * 0.5) * (1 - d * 0.18));
+        for (const ed of board.vertices[v].edges) {
+          if (!board.edges[ed].sea) continue;
+          const o = board.edges[ed].v[0] === v ? board.edges[ed].v[1] : board.edges[ed].v[0];
+          if (!seen.has(o)) {
+            seen.add(o);
+            next.push(o);
+          }
+        }
+      }
+      frontier = next;
+    }
+    score *= 0.85 * jitter(c); // roads are cheaper early (brick is plentiful at the start)
+    if (score > bestScore) {
+      bestScore = score;
+      best = e;
+    }
+  }
+  return best;
+}
+
+function setupRoadScore(c: Ctx, e: number): number {
+  const { board, state } = c;
+  const [a, b] = board.edges[e].v;
+  const far = state.buildings[a] ? b : a;
+  let score = 0;
+  for (const n of board.vertices[far].neighbors) {
+    if (distanceOk(board, state, n)) score = Math.max(score, spotValue(c, n, c.pid, true));
+  }
+  if (distanceOk(board, state, far)) score = Math.max(score, spotValue(c, far, c.pid, true) * 0.6);
+  return score;
+}
+
 function setupRoad(c: Ctx): number {
   const { board, state } = c;
   const options = legalSetupRoads(board, state);
   let best = options[0];
   let bestScore = -Infinity;
   for (const e of options) {
-    const [a, b] = board.edges[e].v;
-    const far = state.buildings[a] ? b : a;
-    let score = 0;
-    for (const n of board.vertices[far].neighbors) {
-      if (distanceOk(board, state, n)) score = Math.max(score, spotValue(c, n, c.pid, true));
-    }
-    if (distanceOk(board, state, far)) score = Math.max(score, spotValue(c, far, c.pid, true) * 0.6);
+    let score = setupRoadScore(c, e);
     score *= jitter(c);
     if (score > bestScore) {
       bestScore = score;
@@ -456,6 +565,74 @@ function rankRobberHexes(c: Ctx): number[] {
   }
   scored.sort((a, b) => b[1] - a[1]);
   return scored.map((x) => x[0]);
+}
+
+function robberHexScore(c: Ctx, h: number): number {
+  const { board, state, pid, prof } = c;
+  const hex = board.hexes[h];
+  const pips = hex.number ? PIPS[hex.number] * (hex.terrain === 'gold' ? 1.3 : 1) : 0;
+  let score = 0;
+  for (const v of hex.vertices) {
+    const b = state.buildings[v];
+    if (!b) continue;
+    const mult = b.type === 'city' ? 2 : 1;
+    if (b.owner === pid) {
+      score -= pips * mult * 1.5 + 3;
+      continue;
+    }
+    const vp = publicVP(state, b.owner) + state.players[b.owner].devCards.length * 0.25 * prof.leaderAware;
+    score += pips * mult * (1 + prof.leaderAware * Math.max(0, vp - 3) * 0.2);
+    if (handSize(state.players[b.owner]) > 0) score += 1;
+  }
+  return score;
+}
+
+/** Seafarers: the best sea hex for the pirate (steal from ship owners, block their routes). */
+function choosePirate(c: Ctx): { hex: number; score: number } | null {
+  const { board, state, pid, prof } = c;
+  let best: { hex: number; score: number } | null = null;
+  for (const h of legalPirateHexes(board, state)) {
+    let score = 0;
+    for (const o of shipOwnersOnHex(board, state, h)) {
+      if (o === pid) {
+        score -= 4;
+        continue;
+      }
+      const vp = publicVP(state, o);
+      const lead = 1 + prof.leaderAware * Math.max(0, vp - 3) * 0.25;
+      // a steal plus blocking that player's ships around this hex
+      const theirShips = board.hexes[h].edges.filter((e) => state.ships?.[e] === o).length;
+      score += (handSize(state.players[o]) > 0 ? 3 : 0) * lead + theirShips * 2.5 * lead;
+    }
+    score *= jitter(c);
+    if (!best || score > best.score) best = { hex: h, score };
+  }
+  return best && best.score > 0 ? best : null;
+}
+
+/** Seafarers: resources to take from a gold field. */
+export function botChooseGold(board: Board, state: GameState, pid: number, mem: BotMemory): Partial<ResourceCounts> {
+  const c = makeCtx(board, state, pid, mem.rng);
+  const n = Math.min(state.pendingGold?.[pid] ?? 0, totalCards(state.bank));
+  const goal = buildGoals(c)[0];
+  const need = goal?.cost ?? {};
+  const hand = { ...state.players[pid].resources };
+  const bank = { ...state.bank };
+  const out: Partial<ResourceCounts> = {};
+  for (let i = 0; i < n; i++) {
+    const vals = resourceValues(c, need);
+    let pick: Resource | null = null;
+    for (const r of RESOURCES) {
+      if (bank[r] <= 0) continue;
+      const missing = hand[r] < (need[r] ?? 0) ? 2 : 0;
+      if (!pick || vals[r] + missing > vals[pick] + (hand[pick] < (need[pick] ?? 0) ? 2 : 0)) pick = r;
+    }
+    if (!pick) break;
+    out[pick] = (out[pick] ?? 0) + 1;
+    hand[pick]++;
+    bank[pick]--;
+  }
+  return out;
 }
 
 function chooseVictim(c: Ctx): number {
@@ -571,11 +748,13 @@ function goalAction(c: Ctx, g: Goal): Action | null {
       if (canAfford(me, COSTS.settlement)) return { type: 'buildSettlement', vertex: g.target! };
       return null;
     }
-    // need roads first: build the next road on the path if we can still afford the rest soon
-    if (canAfford(me, COSTS.road)) {
-      const paths = roadPaths(board, state, pid, 4);
-      const e = paths.firstEdge.get(g.target!);
-      if (e !== undefined && legalRoads(board, state, pid).includes(e)) return { type: 'buildRoad', edge: e };
+    // need roads/ships first: build the next piece on the route
+    const paths = roadPaths(board, state, pid, board.seafarers ? 6 : 4);
+    const e = paths.firstEdge.get(g.target!);
+    if (e !== undefined) {
+      if (paths.firstShip.get(g.target!)) {
+        if (canAfford(me, COSTS.ship) && legalShips(board, state, pid).includes(e)) return { type: 'buildShip', edge: e };
+      } else if (canAfford(me, COSTS.road) && legalRoads(board, state, pid).includes(e)) return { type: 'buildRoad', edge: e };
     }
   }
   if (g.kind === 'road' && canAfford(me, COSTS.road)) {
@@ -624,8 +803,8 @@ function devCardPlay(c: Ctx, goal: Goal | undefined, beforeRoll: boolean): Actio
       if (state.bank[a] > 0 && state.bank[b] > (a === b ? 1 : 0)) return { type: 'playYearOfPlenty', resources: [a, b] };
     }
   }
-  if (playable.includes('roadBuilding') && me.roadsLeft > 0 && goal && (goal.kind === 'settlement' || goal.kind === 'road')) {
-    if (legalRoads(board, state, pid).length > 0) return { type: 'playRoadBuilding' };
+  if (playable.includes('roadBuilding') && me.roadsLeft + (me.shipsLeft ?? 0) > 0 && goal && (goal.kind === 'settlement' || goal.kind === 'road')) {
+    if (legalRoads(board, state, pid).length > 0 || legalShips(board, state, pid).length > 0) return { type: 'playRoadBuilding' };
   }
   return null;
 }
@@ -643,25 +822,44 @@ export function botMove(board: Board, state: GameState, pid: number, mem: BotMem
   switch (state.phase) {
     case 'setupSettlement':
       return act({ type: 'placeSettlement', vertex: setupSettlement(c) });
-    case 'setupRoad':
-      return act({ type: 'placeRoad', edge: setupRoad(c) });
+    case 'setupRoad': {
+      const roads = legalSetupRoads(board, state);
+      const road = roads.length ? setupRoad(c) : null;
+      const roadScore = road === null ? -Infinity : setupRoadScore(c, road);
+      const ship = board.seafarers ? setupShip(c, roadScore) : null;
+      if (ship !== null || road === null) return act({ type: 'placeRoad', edge: ship ?? legalSetupShips(board, state)[0], ship: true });
+      return act({ type: 'placeRoad', edge: road });
+    }
+    case 'gold':
+      return act({ type: 'chooseGold', player: pid, cards: botChooseGold(board, state, pid, mem) });
     case 'roll': {
       const k = devCardPlay(c, undefined, true);
       return act(k ?? { type: 'roll' });
     }
-    case 'robber':
-      return act({ type: 'moveRobber', hex: chooseRobberHex(c) });
+    case 'robber': {
+      const robberHex = chooseRobberHex(c);
+      if (board.seafarers) {
+        const pirate = choosePirate(c);
+        const robberScore = robberHexScore(c, robberHex);
+        if (pirate && pirate.score > robberScore) return act({ type: 'movePirate', hex: pirate.hex });
+      }
+      return act({ type: 'moveRobber', hex: robberHex });
+    }
     case 'steal':
       return act({ type: 'steal', victim: chooseVictim(c) });
     case 'roadBuilding': {
       const goals = buildGoals(c);
       const g = goals.find((x) => x.kind === 'settlement' && !legalSettlements(board, state, pid).includes(x.target!));
       if (g) {
-        const e = roadPaths(board, state, pid, 4).firstEdge.get(g.target!);
-        if (e !== undefined && legalRoads(board, state, pid).includes(e)) return act({ type: 'buildRoad', edge: e });
+        const paths = roadPaths(board, state, pid, board.seafarers ? 6 : 4);
+        const e = paths.firstEdge.get(g.target!);
+        if (e !== undefined && paths.firstShip.get(g.target!) && legalShips(board, state, pid).includes(e)) return act({ type: 'buildShip', edge: e });
+        if (e !== undefined && !paths.firstShip.get(g.target!) && legalRoads(board, state, pid).includes(e)) return act({ type: 'buildRoad', edge: e });
       }
       const ext = bestRoadExtension(c);
       if (ext !== null) return act({ type: 'buildRoad', edge: ext });
+      const sh = legalShips(board, state, pid)[0];
+      if (sh !== undefined) return act({ type: 'buildShip', edge: sh });
       return act({ type: 'endRoadBuilding' });
     }
     case 'main': {

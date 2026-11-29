@@ -7,7 +7,7 @@ import { applyAction, totalVP } from '../engine/rules';
 declare const process: { env: Record<string, string | undefined> } | undefined;
 import { Rng } from '../engine/rng';
 import { RESOURCES, emptyCounts, type Action, type Board, type GameState, type ResourceCounts } from '../engine/types';
-import { botAcceptsTrade, botDiscard, botMove, candidateMoves, incomeOf, newMemory, type BotMemory, type BotMove } from './bot';
+import { botAcceptsTrade, botChooseGold, botDiscard, botMove, candidateMoves, incomeOf, newMemory, type BotMemory, type BotMove } from './bot';
 
 export interface MCOptions {
   rollouts: number; // per candidate
@@ -83,6 +83,11 @@ function rollout(board: Board, s: GameState, stopAtTurn: number, mems: BotMemory
   let guard = 0;
   while (s.phase !== 'gameOver' && s.turn < endTurn && guard++ < 2000) {
     try {
+      if (s.phase === 'gold') {
+        const p = Number(Object.keys(s.pendingGold ?? {})[0]);
+        s = applyAction(board, s, { type: 'chooseGold', player: p, cards: botChooseGold(board, s, p, mems[p]) }, p);
+        continue;
+      }
       if (s.phase === 'discard') {
         const p = Number(Object.keys(s.pendingDiscards)[0]);
         s = applyAction(board, s, { type: 'discard', player: p, cards: botDiscard(board, s, p, mems[p]) }, p);

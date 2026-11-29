@@ -2,7 +2,7 @@
 import { applyAction, totalVP } from '../engine/rules';
 import type { Board, GameState, PlayerConfig } from '../engine/types';
 import { createGame, type GameOptions } from '../engine/rules';
-import { botAcceptsTrade, botDiscard, botMove, newMemory, type BotMemory } from './bot';
+import { botAcceptsTrade, botChooseGold, botDiscard, botMove, newMemory, type BotMemory } from './bot';
 import { searchMove } from './montecarlo';
 
 export interface SimResult {
@@ -29,6 +29,11 @@ export function runBotGame(board: Board, configs: PlayerConfig[], seed: number, 
     perTurn++;
     actions++;
     try {
+      if (state.phase === 'gold') {
+        const pid = Number(Object.keys(state.pendingGold ?? {})[0]);
+        state = applyAction(board, state, { type: 'chooseGold', player: pid, cards: botChooseGold(board, state, pid, mems[pid]) }, pid);
+        continue;
+      }
       if (state.phase === 'discard') {
         const pid = Number(Object.keys(state.pendingDiscards)[0]);
         state = applyAction(board, state, { type: 'discard', player: pid, cards: botDiscard(board, state, pid, mems[pid]) }, pid);

@@ -264,3 +264,21 @@ describe('longest trade route', () => {
     expect(longestRoadLength(board, s, 0)).toBe(2); // joined through the settlement
   });
 });
+
+import { runBotGame } from '../src/ai/runner';
+
+describe('computer players at sea', () => {
+  it('finish Heading for New Shores games, build ships and settle new islands', () => {
+    let ships = 0;
+    let bonuses = 0;
+    for (let g = 0; g < 4; g++) {
+      const r = runBotGame(board, P(4).map((p) => ({ ...p, level: 'medium' as const })), 300 + g, 500, { firstPlayer: g });
+      expect(r.errors).toEqual([]);
+      expect(r.winner).not.toBeNull();
+      ships += Object.keys(r.state.ships ?? {}).length;
+      bonuses += (r.state.bonusIslands ?? []).reduce((a, b) => a + b.length, 0);
+    }
+    expect(ships).toBeGreaterThan(8);
+    expect(bonuses).toBeGreaterThan(2);
+  });
+});
