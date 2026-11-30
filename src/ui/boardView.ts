@@ -361,7 +361,7 @@ export class BoardView {
     return { x: p.x, y: p.y };
   }
 
-  /** Uses the rendered element so it stays correct when the board is tilted in 3D. */
+  /** Uses the rendered element, so it follows zoom and pan. */
   hexCenter(id: number) {
     const el = this.svg.querySelector(`[data-hex="${id}"]`);
     if (el) {

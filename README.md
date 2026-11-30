@@ -27,7 +27,6 @@ npm run build    # writes releases/HexIsles.VerN.html (N = gameVersion in packag
 | Answer a computer's offer | Accept, Decline, or **Counter-offer…** with your own terms |
 | Game speed | Drag the **Slow ↔ Fast** bar in the top bar (also on the start screen and in the menu) |
 | Pause the computer players | **Pause** button or `P` |
-| 3D view | **3D view** button tilts the board |
 | Save | **Save** button or `Ctrl+S`: save to a `.hexsave` file or a browser slot |
 | Load | **Load game…** on the start screen |
 | Ships (Seafarers) | **Ship** button to build, **Move ship** to move one per turn; the **Road / Ship** switch picks which piece your starting road or Road Building places |

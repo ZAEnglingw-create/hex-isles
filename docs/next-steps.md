@@ -1,6 +1,6 @@
 # Where we left off (handover)
 
-**Last released version:** Ver11 (`releases/HexIsles.Ver11.html`): computer-player skills (Expansion / Trading / Building: Basic, Medium, Aggressive), bigger tiles, calmer dice, faded tile art.
+**Last released version:** Ver12 (`releases/HexIsles.Ver12.html`): flat board (no 3D tilt), dice that land on the corner tray. Ver11 added computer-player skills (Expansion / Trading / Building: Basic, Medium, Aggressive), bigger tiles and faded tile art.
 All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`).
 
 ## Seafarers status

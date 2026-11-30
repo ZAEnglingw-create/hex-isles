@@ -1,6 +1,10 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver12 — Flat board, reworked dice
+- **Flat board:** the tilted 3D view is gone (and its button); the board is always seen straight from above.
+- **Dice reworked:** the dice are thrown in from below, tumble, bounce once and settle flat on the dice tray in the bottom-left corner, which then shows the result. They no longer land half off the screen or beside a second pair of dice. The tray dice are a little larger, and the total pops up beside them.
+
 ## Ver11 — Bot skills, bigger tiles, calmer dice
 - **Computer player skills:** each computer player now has three settings on the start screen, *Expansion*, *Trading* and *Building*, each Basic, Medium or Aggressive. They replace the four personalities; older saves convert automatically. Basic plays that part of the game weakly, Aggressive pushes it hard. The panel shows them as `Exp▲ Trd● Bld▼`.
 - **Dice:** they land almost face-on with a small tilt, so only a thin edge of the top and one side shows; the edges are plain shading, not extra pips.

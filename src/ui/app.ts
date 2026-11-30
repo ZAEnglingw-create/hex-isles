@@ -206,7 +206,6 @@ export class App {
   private folder: FolderStatus = { state: 'none' };
   private paused = false;
   private waitUntil = 0; // computer players wait until animations like the dice throw finish
-  private tilt = safeGet('hex-isles-tilt') !== '0';
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -620,7 +619,6 @@ export class App {
             ${speedSlider('topspeed', this.setup.speed)}
             <button class="ghost small-btn" id="pause" title="Pause the computer players (P)">Pause</button>
           </div>
-          <button class="ghost small-btn" id="view3d" title="Toggle the tilted 3D view">${this.tilt ? '3D view: on' : '3D view: off'}</button>
           <button class="ghost small-btn" id="statsbtn" title="Dice, robber and your record">Stats</button><button class="ghost small-btn" id="savebtn" title="Save the game (Ctrl+S)">Save</button><button class="ghost small-btn" id="costs">Building costs</button><button class="ghost small-btn" id="menu">Menu</button></div>
       </header>
       <main class="main">
@@ -654,9 +652,7 @@ export class App {
     const ts = $('#topspeed', el) as HTMLInputElement;
     ts.addEventListener('input', () => this.setSpeed(Number(ts.value)));
     $('#pause').addEventListener('click', () => this.togglePause());
-    $('#view3d').addEventListener('click', () => this.toggleTilt());
     this.applySpeed();
-    this.applyTilt();
     $('#costs').addEventListener('click', () => this.openCosts());
     this.renderDice(null);
   }
@@ -699,18 +695,6 @@ export class App {
     }
     if (this.paused) this.stopAI();
     this.advance();
-  }
-
-  private toggleTilt() {
-    this.tilt = !this.tilt;
-    safeSet('hex-isles-tilt', this.tilt ? '1' : '0');
-    this.applyTilt();
-  }
-
-  private applyTilt() {
-    document.getElementById('board')?.classList.toggle('tilt', this.tilt);
-    const b = document.getElementById('view3d');
-    if (b) b.textContent = this.tilt ? '3D view: on' : '3D view: off';
   }
 
   private save() {
@@ -1230,7 +1214,7 @@ export class App {
 
   /**
    * Throw two 3D dice across the board: they fly in, tumble and bounce, then land showing the
-   * rolled faces, and the total pops up. The small tray dice show the result afterwards.
+   * rolled faces flat on the dice tray in the corner, and the total pops up.
    */
   private animateDice(d: [number, number]) {
     const wrap = document.getElementById('boardwrap');
@@ -1260,63 +1244,44 @@ export class App {
     const show: Record<number, [number, number]> = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
     const layer = h(`<div class="dice-throw"><div class="throw-sum"></div></div>`);
     wrap.appendChild(layer);
-    const W = wrap.clientWidth;
     const H = wrap.clientHeight;
-    const size = Math.max(46, Math.min(84, Math.min(W, H) * 0.09));
     const T = this.throwMs();
-    // land in open sea beside the island: left of the land if there is room, else below it
+    // the dice land exactly on the dice tray in the corner (never over the tiles) and stay there
+    const tray = $('#dice') as HTMLElement;
     const wr = wrap.getBoundingClientRect();
-    const lr = this.view.landRect();
-    const leftRoom = lr.left - wr.left;
-    const belowRoom = wr.bottom - lr.bottom;
-    let landX: number;
-    let landY: number;
-    let side: 'left' | 'below' | 'corner';
-    if (leftRoom > size * 2.9) {
-      side = 'left';
-      landX = Math.max(size * 0.3, leftRoom / 2 - size * 1.15);
-      landY = Math.min(H - size * 1.6, Math.max(size, (lr.top + lr.bottom) / 2 - wr.top + size * 0.2));
-    } else if (belowRoom > size * 1.4) {
-      side = 'below';
-      landX = lr.left - wr.left + size * 0.2;
-      landY = H - belowRoom / 2 - size / 2;
-    } else {
-      side = 'corner';
-      landX = size * 0.3;
-      landY = H - size * 1.4;
-    }
-    void side;
+    const slots = [$('#d1'), $('#d2')].map((e) => (e as HTMLElement).getBoundingClientRect());
+    const size = slots[0].width;
+    tray.classList.add('throwing');
     d.forEach((value, i) => {
       const die = h(`<div class="tdie ${i ? 'red' : ''}" style="--s:${size}px"><div class="cube">${faces
         .map(([f, n]) => `<div class="face ${f}">${pips(n)}</div>`)
         .join('')}</div></div>`);
       layer.appendChild(die);
-      const x0 = -size * 1.5;
-      const y0 = H + size * (0.2 + i * 0.5);
-      const x1 = landX + i * size * 1.25;
-      const y1 = landY + (i ? size * 0.18 : -size * 0.1);
+      const x1 = slots[i].left - wr.left;
+      const y1 = slots[i].top - wr.top;
+      // thrown in from below the board, a high arc and one small bounce, then settle flat
+      const x0 = x1 + size * (4.5 + i * 0.6);
+      const y0 = H + size * 0.5;
       die.animate(
         [
           { transform: `translate(${x0}px, ${y0}px)`, easing: 'cubic-bezier(.2,.6,.4,1)' },
-          { transform: `translate(${x1 - size * 1.6}px, ${y1 - size * 2.2}px)`, offset: 0.35, easing: 'cubic-bezier(.5,0,.8,.6)' },
-          { transform: `translate(${x1 - size * 0.5}px, ${y1}px)`, offset: 0.6, easing: 'cubic-bezier(.2,.6,.4,1)' },
-          { transform: `translate(${x1 - size * 0.2}px, ${y1 - size * 0.6}px)`, offset: 0.75, easing: 'cubic-bezier(.5,0,.8,.6)' },
-          { transform: `translate(${x1}px, ${y1}px)`, offset: 0.88 },
+          { transform: `translate(${x1 + size * 2.2}px, ${y1 - size * 2.6}px)`, offset: 0.4, easing: 'cubic-bezier(.5,0,.8,.6)' },
+          { transform: `translate(${x1 + size * 0.6}px, ${y1}px)`, offset: 0.68, easing: 'cubic-bezier(.2,.6,.4,1)' },
+          { transform: `translate(${x1 + size * 0.2}px, ${y1 - size * 0.5}px)`, offset: 0.82, easing: 'cubic-bezier(.5,0,.8,.6)' },
+          { transform: `translate(${x1}px, ${y1}px)`, offset: 0.94 },
           { transform: `translate(${x1}px, ${y1}px)` },
         ],
         { duration: T, fill: 'forwards' },
       );
       const [rx, ry] = show[value];
       const spinX = 360 * (2 + i);
-      const spinY = 360 * (3 - i);
-      // resting tilt: a few degrees only, so just a thin edge of the top and one side shows
-      const rest = `rotateZ(${i ? -7 : 5}deg) rotateX(-7deg) rotateY(${i ? -7 : 7}deg)`;
+      const spinY = 360 * (2 - i);
       die.querySelector<HTMLElement>('.cube')!.animate(
         [
-          { transform: `rotateZ(0deg) rotateX(0deg) rotateY(0deg) rotateX(${20 + i * 40}deg) rotateY(${-30 + i * 25}deg)` },
-          { transform: `rotateZ(${i ? -40 : 40}deg) rotateX(0deg) rotateY(0deg) rotateX(${rx + spinX * 0.6}deg) rotateY(${ry + spinY * 0.6}deg)`, offset: 0.6 },
-          { transform: `${rest} rotateX(${rx + spinX}deg) rotateY(${ry + spinY}deg)`, offset: 0.88 },
-          { transform: `${rest} rotateX(${rx + spinX}deg) rotateY(${ry + spinY}deg)` },
+          { transform: `rotateZ(0deg) rotateX(${rx + 35 + i * 40}deg) rotateY(${ry - 30 + i * 25}deg)` },
+          { transform: `rotateZ(${i ? -50 : 50}deg) rotateX(${rx + spinX * 0.6}deg) rotateY(${ry + spinY * 0.6}deg)`, offset: 0.68 },
+          { transform: `rotateZ(${i ? 8 : -8}deg) rotateX(${rx + spinX}deg) rotateY(${ry + spinY}deg)`, offset: 0.9 },
+          { transform: `rotateZ(0deg) rotateX(${rx + spinX}deg) rotateY(${ry + spinY}deg)` },
         ],
         { duration: T, fill: 'forwards', easing: 'cubic-bezier(.25,.6,.35,1)' },
       );
@@ -1325,19 +1290,18 @@ export class App {
     const bubble = layer.querySelector<HTMLElement>('.throw-sum')!;
     bubble.textContent = String(sum);
     bubble.classList.toggle('seven', sum === 7);
-    bubble.style.left = `${landX + size * 1.1}px`;
-    bubble.style.top = `${Math.max(46, landY - size * 0.95)}px`;
+    bubble.style.left = `${slots[1].right - wr.left + size * 0.7}px`;
+    bubble.style.top = `${slots[0].top - wr.top + size * 0.5}px`;
     setTimeout(() => {
-      // once landed, the edges that show are plain shaded sides (no pips)
-      layer.querySelectorAll<HTMLElement>('.tdie').forEach((die, i) => {
-        die.classList.add('landed');
-        die.querySelector(`.face.${faces.find(([, n]) => n === d[i])![0]}`)?.classList.add('up');
-      });
       bubble.classList.add('pop');
-      this.renderDice(d);
       if (sum === 7) this.toast('Seven! The robber strikes.', 'warn');
-    }, T * 0.88);
-    // fade the thrown dice away after a pause; the tray keeps the result
+    }, T * 0.9);
+    // once settled, the tray takes over showing the result (same place, same faces)
+    setTimeout(() => {
+      this.renderDice(d);
+      tray.classList.remove('throwing');
+      layer.querySelectorAll('.tdie').forEach((e) => e.remove());
+    }, T);
     setTimeout(() => layer.classList.add('fade'), T + 900 * this.animScale());
     setTimeout(() => layer.remove(), T + 1500 * this.animScale());
   }
