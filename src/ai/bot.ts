@@ -184,7 +184,8 @@ function spotValue(c: Ctx, v: number, pid = c.pid, forSetup = false): number {
     harbor *= c.style.harbor;
   }
   const lateFactor = 1 - 0.55 * c.progress;
-  return (pipsVal * 0.085 + seen.size * 0.08) * lateFactor + harbor * lateFactor + islandBonus(c, v, pid);
+  // a starting settlement never earns the island bonus (its island becomes a home island)
+  return (pipsVal * 0.085 + seen.size * 0.08) * lateFactor + harbor * lateFactor + (forSetup ? 0 : islandBonus(c, v, pid));
 }
 
 /** Seafarers: VP a settlement at `v` would earn as the first one on a new island. */
@@ -465,10 +466,80 @@ function rankSetupSettlements(c: Ctx): number[] {
     let room = 0;
     for (const n of board.vertices[v].neighbors) for (const m of board.vertices[n].neighbors) if (m !== v && distanceOk(board, state, m)) room++;
     score += Math.min(room, 4) * 0.03;
+    score += seaSetupAdjust(c, v);
     score *= jitter(c);
     ranked.push([v, score]);
   }
-  return ranked.sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+  ranked.sort((a, b) => b[1] - a[1]);
+  if (first && c.prof !== PROFILES.easy) return lookAheadFirstPick(c, ranked);
+  return ranked.map((x) => x[0]);
+}
+
+/**
+ * Setup foresight for the first settlement: for the best candidates, let the players who place
+ * before my second settlement greedily take their best spots, then add the best spot I would still
+ * get. Prefers a slightly weaker first spot when it keeps a good second one available.
+ */
+function lookAheadFirstPick(c: Ctx, ranked: [number, number][]): number[] {
+  const { board, state, pid } = c;
+  const order = state.setupOrder;
+  const nextMine = order.indexOf(pid, 1);
+  if (nextMine < 0) return ranked.map((x) => x[0]);
+  const between = order.slice(1, nextMine);
+  const top = ranked.slice(0, 8);
+  const rescored: [number, number][] = top.map(([v, score]) => {
+    const buildings = { ...state.buildings, [v]: { owner: pid, type: 'settlement' as const } };
+    let sim: GameState = { ...state, buildings };
+    for (const opp of between) {
+      let best = -1;
+      let bestVal = -Infinity;
+      for (const u of legalSetupSettlements(board, sim)) {
+        const val = spotValue(c, u, opp, true);
+        if (val > bestVal) {
+          bestVal = val;
+          best = u;
+        }
+      }
+      if (best >= 0) sim = { ...sim, buildings: { ...sim.buildings, [best]: { owner: opp, type: 'settlement' as const } } };
+    }
+    let second = 0;
+    for (const u of legalSetupSettlements(board, sim)) second = Math.max(second, spotValue(c, u, pid, true));
+    // the more players pick in between, the less certain the prediction
+    return [v, score + second * Math.max(0.55, 0.95 - 0.08 * between.length)];
+  });
+  rescored.sort((a, b) => b[1] - a[1]);
+  return [...rescored.map((x) => x[0]), ...ranked.slice(8).map((x) => x[0])];
+}
+
+/**
+ * Seafarers, maps where you may start on any island: starting on a new island gives up the
+ * bonus you could earn there later, and small or crowded islands leave little room to grow.
+ */
+function seaSetupAdjust(c: Ctx, v: number): number {
+  const { board, state, pid } = c;
+  const sf = board.seafarers;
+  if (!sf || sf.setupIslands) return 0; // only where every island is open at setup
+  const isl = vertexIsland(board, v);
+  const home = state.homeIslands?.[pid] ?? [];
+  let adj = 0;
+  // a second home island forfeits that island's bonus (worth less than full VP: it costs ships to collect)
+  if (sf.islandBonusVP > 0 && home.length > 0 && !home.includes(isl)) adj -= sf.islandBonusVP * 0.22;
+  // room to grow: building spots left on this island once this one is taken
+  let free = 0;
+  for (const u of board.vertices) {
+    if (u.id === v || !u.land || vertexIsland(board, u.id) !== isl || !distanceOk(board, state, u.id)) continue;
+    if (board.vertices[v].neighbors.includes(u.id)) continue;
+    free++;
+  }
+  adj += Math.min(free, 8) * 0.025;
+  // crowding: opponents already settled on this island
+  const rivals = new Set(
+    Object.entries(state.buildings)
+      .filter(([u, b]) => b.owner !== pid && vertexIsland(board, Number(u)) === isl)
+      .map(([, b]) => b.owner),
+  ).size;
+  adj -= rivals * 0.08;
+  return adj;
 }
 
 /** Seafarers: is a starting ship better than a road? Returns the ship edge or null. */

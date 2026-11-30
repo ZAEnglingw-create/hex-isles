@@ -1,6 +1,13 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Unreleased (next: Ver10)
+- **Smarter starting placement for computer players:**
+  - They no longer count island bonuses for starting settlements, which can never earn them.
+  - They weigh room to grow on an island.
+  - For their first settlement they look ahead to what will be left for their second.
+- Result on *The Four Islands* (3 players): the second seat went from 18% of wins to about a fair third (Hard bots 33 / 35 / 32%, Medium 30 / 32 / 39%). The classic map also became a little fairer.
+
 ## Ver9 — Seafarers
 - **Three Seafarers scenarios** on the start screen (3 or 4 players):
   - *Heading for New Shores* (14 VP): the official 3- and 4-player maps. Start on the main island; +2 VP for your first settlement on each small island; two gold fields.
