@@ -485,11 +485,14 @@ export function terrainArt(t: Terrain, seed: number): string {
 }
 
 /** A tile with thickness: side wall, lit top, decorations, bevelled rim. */
+/** Tile detail is faded 15% into the tile colour so the number discs stand out. */
+const TILE_ART_OPACITY = 0.85;
+
 export function tileSvg(t: Terrain, seed: number): string {
   if (t === 'sea') return `<polygon points="${hexPoints(1.01)}" fill="url(#g-sea)" stroke="#1a5785" stroke-width="0.02"/>${waves(seed)}`;
   return `<polygon points="${hexPoints(0.975, 0.13)}" fill="${TERRAIN_SIDE[t]}"/>
     <polygon points="${hexPoints(0.975)}" fill="url(#g-${t})"/>
-    ${terrainArt(t, seed)}
+    <g opacity="${TILE_ART_OPACITY}">${terrainArt(t, seed)}</g>
     <polygon points="${hexPoints(0.975)}" fill="url(#g-light)" pointer-events="none"/>
     <polygon points="${hexPoints(0.955)}" fill="none" stroke="url(#g-bevel)" stroke-width="0.045"/>`;
 }
