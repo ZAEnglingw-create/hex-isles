@@ -1,7 +1,7 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
-## Unreleased (next: Ver11)
+## Ver11 — Bot skills, bigger tiles, calmer dice
 - **Computer player skills:** each computer player now has three settings on the start screen, *Expansion*, *Trading* and *Building*, each Basic, Medium or Aggressive. They replace the four personalities; older saves convert automatically. Basic plays that part of the game weakly, Aggressive pushes it hard. The panel shows them as `Exp▲ Trd● Bld▼`.
 - **Dice:** they land almost face-on with a small tilt, so only a thin edge of the top and one side shows; the edges are plain shading, not extra pips.
 - **Tiles:** the tile pictures are faded 15% so the number discs stand out.

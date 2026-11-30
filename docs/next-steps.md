@@ -1,6 +1,6 @@
 # Where we left off (handover)
 
-**Last released version:** Ver10 (`releases/HexIsles.Ver10.html`): Seafarers with four scenarios.
+**Last released version:** Ver11 (`releases/HexIsles.Ver11.html`): computer-player skills (Expansion / Trading / Building: Basic, Medium, Aggressive), bigger tiles, calmer dice, faded tile art.
 All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`).
 
 ## Seafarers status
@@ -26,6 +26,7 @@ All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`
 Strength on New Shores (3p): Hard 52%, Medium 33%, Easy 15%. On Through the Desert (3p): Hard 45%, Medium 41%, Easy 14%.
 
 ## Open observations / ideas
+- Bot skills: Basic is clearly weaker; Aggressive changes style but is about as strong as Medium (only Aggressive Building measured stronger). Making Aggressive genuinely stronger would need new bot smarts, not weights.
 - Through the Desert, 3 players: the third seat wins ~21% (150 games). Worth a larger run and a look at the setup picks (`sim/debug-setup.ts`).
 - Bonus regions come from the map labels (`island` in `seafarersMaps.ts`); a desert joins regions without merging them.
 - The sea rim of the transcribed maps is approximate (a few extra sea hexes at the edge).
