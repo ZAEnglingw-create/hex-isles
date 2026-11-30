@@ -1287,12 +1287,14 @@ export class App {
       const [rx, ry] = show[value];
       const spinX = 360 * (2 + i);
       const spinY = 360 * (3 - i);
+      // resting tilt: a few degrees only, so just a thin edge of the top and one side shows
+      const rest = `rotateZ(${i ? -7 : 5}deg) rotateX(-7deg) rotateY(${i ? -7 : 7}deg)`;
       die.querySelector<HTMLElement>('.cube')!.animate(
         [
-          { transform: `rotateX(${20 + i * 40}deg) rotateY(${-30 + i * 25}deg) rotateZ(0deg)` },
-          { transform: `rotateX(${rx + spinX * 0.6}deg) rotateY(${ry + spinY * 0.6}deg) rotateZ(${i ? -40 : 40}deg)`, offset: 0.6 },
-          { transform: `rotateX(${rx + spinX}deg) rotateY(${ry + spinY}deg) rotateZ(${i ? -8 : 6}deg)`, offset: 0.88 },
-          { transform: `rotateX(${rx + spinX}deg) rotateY(${ry + spinY}deg) rotateZ(${i ? -8 : 6}deg)` },
+          { transform: `rotateZ(0deg) rotateX(0deg) rotateY(0deg) rotateX(${20 + i * 40}deg) rotateY(${-30 + i * 25}deg)` },
+          { transform: `rotateZ(${i ? -40 : 40}deg) rotateX(0deg) rotateY(0deg) rotateX(${rx + spinX * 0.6}deg) rotateY(${ry + spinY * 0.6}deg)`, offset: 0.6 },
+          { transform: `${rest} rotateX(${rx + spinX}deg) rotateY(${ry + spinY}deg)`, offset: 0.88 },
+          { transform: `${rest} rotateX(${rx + spinX}deg) rotateY(${ry + spinY}deg)` },
         ],
         { duration: T, fill: 'forwards', easing: 'cubic-bezier(.25,.6,.35,1)' },
       );
@@ -1304,6 +1306,11 @@ export class App {
     bubble.style.left = `${landX + size * 1.1}px`;
     bubble.style.top = `${Math.max(46, landY - size * 0.95)}px`;
     setTimeout(() => {
+      // once landed, the edges that show are plain shaded sides (no pips)
+      layer.querySelectorAll<HTMLElement>('.tdie').forEach((die, i) => {
+        die.classList.add('landed');
+        die.querySelector(`.face.${faces.find(([, n]) => n === d[i])![0]}`)?.classList.add('up');
+      });
       bubble.classList.add('pop');
       this.renderDice(d);
       if (sum === 7) this.toast('Seven! The robber strikes.', 'warn');

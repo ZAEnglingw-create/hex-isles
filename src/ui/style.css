@@ -260,14 +260,18 @@ kbd { font-size: 10px; opacity: .6; border: 1px solid currentColor; border-radiu
 .load-err { min-height: 18px; margin-top: 6px; }
 
 /* ---------- thrown 3D dice ---------- */
-.dice-throw { position: absolute; inset: 0; pointer-events: none; z-index: 5; perspective: 900px; transition: opacity .6s; }
+.dice-throw { position: absolute; inset: 0; pointer-events: none; z-index: 5; transition: opacity .6s; }
 .dice-throw.fade { opacity: 0; }
-.tdie { position: absolute; left: 0; top: 0; width: var(--s); height: var(--s); transform-style: preserve-3d; }
+.tdie { position: absolute; left: 0; top: 0; width: var(--s); height: var(--s); perspective: calc(var(--s) * 14); perspective-origin: 50% 50%; }
 .tdie .cube { position: absolute; inset: 0; transform-style: preserve-3d; }
 .tdie .face { position: absolute; inset: 0; border-radius: 16%; background: linear-gradient(145deg, #fffdf6, #e6dcc4); backface-visibility: hidden; padding: 6%; }
 .tdie .face svg { width: 100%; height: 100%; fill: #222; }
 .tdie.red .face { background: linear-gradient(145deg, #f47a68, #c23b2c); }
 .tdie.red .face svg { fill: #fff6e8; }
+.tdie .face svg { transition: opacity .15s; }
+.tdie.landed .face:not(.up) { background: #cfc4a8; }
+.tdie.red.landed .face:not(.up) { background: #a8342a; }
+.tdie.landed .face:not(.up) svg { opacity: 0; }
 .tdie .front { transform: translateZ(calc(var(--s) / 2)); }
 .tdie .back { transform: rotateY(180deg) translateZ(calc(var(--s) / 2)); }
 .tdie .right { transform: rotateY(90deg) translateZ(calc(var(--s) / 2)); }
