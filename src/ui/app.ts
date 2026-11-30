@@ -21,11 +21,13 @@ import {
   publicVP,
   totalVP,
   tradeRatios,
+  syncFog,
 } from '../engine/rules';
 import { randomSeed } from '../engine/rng';
 import {
   COSTS,
   RESOURCES,
+  TERRAIN_RESOURCE,
   totalCards,
   type Action,
   type AILevel,
@@ -39,6 +41,7 @@ import {
   type PlayerConfig,
   type Resource,
   type ResourceCounts,
+  type Terrain,
 } from '../engine/types';
 import { generateMap, type BalanceReport, type DesertMode, type HarborMode, type NumberMode } from '../scenarios/generator';
 import { SCENARIOS, SEAFARERS_SCENARIOS, getScenario } from '../scenarios/scenarios';
@@ -84,6 +87,8 @@ const EXTENDED_PIECES = { roads: 20, settlements: 7, cities: 6 };
 /** Highest target that still finished reliably in simulation (>= 99% of games). */
 const maxVP = (extended: boolean) => (extended ? 18 : 15);
 /** Measured average rounds at each scenario's default target (bot simulations), by player count. */
+const TERRAIN_NAME: Partial<Record<Terrain, string>> = { hills: 'hills', forest: 'a forest', pasture: 'a pasture', fields: 'fields', mountains: 'mountains', desert: 'desert' };
+
 /** Start-screen skill settings for each computer player. */
 const SKILL_PARTS: [keyof BotSkills, string, string][] = [
   ['expansion', 'Expansion', 'Settlements, roads and ships; Aggressive also races you for building spots'],
@@ -112,6 +117,7 @@ const BASE_ROUNDS: Record<string, Record<number, number>> = {
   'sf-new-shores': { 3: 26.5, 4: 20.4 },
   'sf-four-islands': { 3: 21.2, 4: 18 },
   'sf-desert': { 3: 24.5, 4: 17.8 },
+  'sf-fog': { 3: 29, 4: 20.8 },
   'sf-new-world': { 3: 25.7, 4: 19.5 },
   duel: { 2: 25.4 },
 };
@@ -595,6 +601,7 @@ export class App {
     this.gameGen++;
     const vpToWin = Math.min(maxVP(s.extended), s.vpTarget ?? sc.vpToWin);
     this.state = saved ?? createGame(this.board, configs, { seed: s.seed ^ 0x5bd1e995, vpToWin, pieces: s.extended ? EXTENDED_PIECES : undefined });
+    syncFog(this.board, this.state); // The Fog Islands: put explored spaces back on a reloaded board
     if (!this.state.gameId) this.state.gameId = `${Date.now().toString(36)}-${randomSeed().toString(36)}`;
     if (!saved) {
       this.career.gamesStarted++;
@@ -1183,6 +1190,16 @@ export class App {
           if (ev.victim === this.human && ev.resource) this.toast(`${this.state.players[ev.thief].name} stole 1 ${RESOURCE_LABEL[ev.resource].toLowerCase()} from you.`, 'warn');
           if (ev.thief === this.human && ev.resource) this.toast(`You stole 1 ${RESOURCE_LABEL[ev.resource].toLowerCase()}.`);
           break;
+        case 'discover': {
+          this.view.refreshTiles();
+          this.view.flashHex(ev.hex);
+          const who = ev.player === this.human ? 'You discover' : `${this.state.players[ev.player].name} discovers`;
+          const what = ev.terrain === 'sea' ? 'open sea' : ev.terrain === 'gold' ? `a gold field (${ev.number})` : `${TERRAIN_NAME[ev.terrain]} (${ev.number})`;
+          const r = TERRAIN_RESOURCE[ev.terrain];
+          this.toast(`${who} ${what}${r ? ` and ${ev.player === this.human ? 'take' : 'takes'} 1 ${RESOURCE_LABEL[r].toLowerCase()}` : ''}.`, ev.terrain === 'sea' ? undefined : 'gold');
+          if (r) this.flyResource(r, ev.hex, ev.player);
+          break;
+        }
         case 'islandBonus':
           this.setMood(ev.player, 'happy', 3500);
           this.toast(`${this.state.players[ev.player].name} settles a new island: +${ev.vp} VP!`, 'gold');

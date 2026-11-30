@@ -11,8 +11,10 @@ import {
   movableShips,
   publicVP,
   shipMoveTargets,
+  syncFog,
   vertexIsland,
 } from '../src/engine/rules';
+import { totalCards } from '../src/engine/types';
 import { buildSeafarersBoard } from '../src/scenarios/seafarersBoard';
 import { NEW_SHORES_4 } from '../src/scenarios/seafarersMaps';
 import type { Board, GameState, PlayerConfig } from '../src/engine/types';
@@ -283,7 +285,7 @@ describe('computer players at sea', () => {
   });
 });
 
-import { FOUR_ISLANDS_3, FOUR_ISLANDS_4, NEW_SHORES_3, THROUGH_DESERT_3, THROUGH_DESERT_4, type SeafarersMap } from '../src/scenarios/seafarersMaps';
+import { FOUR_ISLANDS_3, FOUR_ISLANDS_4, NEW_SHORES_3, THROUGH_DESERT_3, THROUGH_DESERT_4, FOG_ISLANDS_3, FOG_ISLANDS_4, type SeafarersMap } from '../src/scenarios/seafarersMaps';
 import { newWorldMap } from '../src/scenarios/newWorld';
 import { AXIAL_DIRS as DIRS, axialKey as AK } from '../src/engine/board';
 
@@ -361,6 +363,61 @@ describe('all Seafarers maps match the rulebook', () => {
     }
     expect(desertOnly).toBeGreaterThan(0);
     expect(strip).toBeGreaterThan(0);
+  });
+  it('The Fog Islands, 3 and 4 players: face-up and face-down components', () => {
+    const tally = (ts: string[]) => ['sea', 'gold', 'hills', 'forest', 'pasture', 'fields', 'mountains'].map((k) => ts.filter((t) => t === k).length);
+    const discs = (ns: number[]) => [2, 3, 4, 5, 6, 8, 9, 10, 11, 12].map((n) => ns.filter((x) => x === n).length);
+    const b3 = checkMap(FOG_ISLANDS_3, [0, 2, 4, 4, 2, 2, 0], [0, 1, 1, 2, 2, 2, 2, 1, 2, 1], [5, 3]);
+    const b4 = checkMap(FOG_ISLANDS_4, [0, 3, 4, 4, 3, 3, 0], [1, 2, 2, 2, 2, 2, 2, 2, 1, 1], [5, 4]);
+    for (const [m, b, d] of [[FOG_ISLANDS_3, b3, [0, 2, 1, 1, 1, 1, 1, 1, 1, 1]], [FOG_ISLANDS_4, b4, [0, 1, 1, 1, 1, 1, 1, 1, 2, 1]]] as const) {
+      expect(m.fog!.at).toHaveLength(12);
+      expect(tally(m.fog!.hexes)).toEqual([2, 2, 2, 1, 1, 2, 2]);
+      expect(discs(m.fog!.numbers)).toEqual(d);
+      expect(m.fog!.numbers).toHaveLength(m.fog!.hexes.filter((t) => t !== 'sea').length);
+      expect(b.hexes.filter((h) => h.terrain === 'fog')).toHaveLength(12);
+      expect(b.hexes[b.robberStart].number).toBe(12);
+    }
+  });
+  it('The Fog Islands: a ship next to fog turns it over, pays a card, and the board follows', () => {
+    const b = buildSeafarersBoard(FOG_ISLANDS_3);
+    let s = createGame(b, P(3), { seed: 4, firstPlayer: 0 });
+    // a ship on a sea edge touching a fog space, owned via a settlement on a coastal corner nearby
+    const fogHex = b.hexes.find((h) => h.terrain === 'fog' && h.neighbors.some((n) => b.hexes[n].terrain === 'sea'))!;
+    const seaEdge = fogHex.edges.find((e) => b.edges[e].sea && !b.edges[e].land)!;
+    const before = s.fog!.hexes.length;
+    const first = s.fog!.hexes[0];
+    s.ships![seaEdge] = 0;
+    s.phase = 'main';
+    s.current = 0;
+    s.turn = 3;
+    s.setupOrder = [];
+    s.hasRolled = true;
+    // place a second ship continuing from the first one onto another edge of the same corner
+    const v = b.edges[seaEdge].v[0];
+    const next = b.vertices[v].edges.find((e) => e !== seaEdge && b.edges[e].sea && legalShips(b, s, 0).includes(e));
+    s.players[0].resources = { brick: 0, lumber: 1, wool: 1, grain: 0, ore: 0 };
+    expect(next).toBeDefined();
+    s = applyAction(b, s, { type: 'buildShip', edge: next! });
+    expect(s.events.some((e) => e.type === 'discover')).toBe(true);
+    expect(s.fog!.hexes.length).toBeLessThan(before);
+    const id = Number(Object.keys(s.fog!.revealed)[0]);
+    expect(s.fog!.revealed[id].terrain).toBe(first);
+    expect(b.hexes[id].terrain).toBe(first);
+    if (first !== 'sea' && first !== 'gold') expect(totalCards(s.players[0].resources)).toBe(1);
+    if (first === 'gold') expect(s.phase).toBe('gold');
+    // a fresh board catches up from the saved state
+    const fresh = buildSeafarersBoard(FOG_ISLANDS_3);
+    syncFog(fresh, s);
+    expect(fresh.hexes[id].terrain).toBe(first);
+  });
+  it('The Fog Islands: computer players explore and finish games without rule errors', () => {
+    for (const players of [3, 4]) {
+      const b = buildSeafarersBoard(players === 3 ? FOG_ISLANDS_3 : FOG_ISLANDS_4);
+      const r = runBotGame(b, P(players), 11 + players, 500);
+      expect(r.errors).toEqual([]);
+      expect(r.winner).not.toBeNull();
+      expect(Object.keys(r.state.fog!.revealed).length).toBeGreaterThan(0);
+    }
   });
   it('New World: random archipelagos follow the New World rules', () => {
     for (let seed = 1; seed <= 25; seed++) {

@@ -22,6 +22,8 @@ export interface SeafarersMap {
   harbors: { sea: [number, number]; land: [number, number]; type: HarborType }[];
   robber: [number, number];
   pirate: [number, number];
+  /** The Fog Islands: unexplored spaces and the face-down hexes / number discs that fill them. */
+  fog?: { at: [number, number][]; hexes: Terrain[]; numbers: number[] };
   notes: string;
 }
 
@@ -407,4 +409,124 @@ export const THROUGH_DESERT_4: SeafarersMap = {
   notes: 'Land, numbers, harbors, robber (in the desert) and pirate as printed; the sea rim is approximate.',
 };
 
-export const SEAFARERS_MAPS = { NEW_SHORES_3, NEW_SHORES_4, FOUR_ISLANDS_3, FOUR_ISLANDS_4, THROUGH_DESERT_3, THROUGH_DESERT_4 };
+const many = <T,>(spec: [T, number][]): T[] => spec.flatMap(([t, n]) => Array<T>(n).fill(t));
+/** Face-down hexes of The Fog Islands (the same for 3 and 4 players). */
+const FOG_HEXES: Terrain[] = many<Terrain>([['sea', 2], ['gold', 2], ['hills', 2], ['forest', 1], ['pasture', 1], ['fields', 2], ['mountains', 2]]);
+
+/**
+ * The Fog Islands, 3 players (rulebook p. 8). Two known islands; the fog between them is explored
+ * by building roads or ships next to it. Start on one island or both.
+ */
+export const FOG_ISLANDS_3: SeafarersMap = {
+  id: 'fog-islands-3',
+  name: 'The Fog Islands',
+  players: 3,
+  vpToWin: 12,
+  islandBonusVP: 0,
+  setupIslands: 'any',
+  land: [
+    L(-3, 4, 'hills', 6, 'ne'),
+    L(-3, 5, 'forest', 11, 'ne'),
+    L(-2, 4, 'forest', 5, 'ne'),
+    L(-2, 5, 'fields', 3, 'ne'),
+    L(-1, 5, 'pasture', 8, 'ne'),
+    L(-1, 6, 'pasture', 9, 'ne'),
+    L(0, 5, 'mountains', 4, 'ne'),
+    L(0, 0, 'forest', 6, 'sw'),
+    L(0, 1, 'pasture', 5, 'sw'),
+    L(1, 1, 'hills', 11, 'sw'),
+    L(1, 2, 'forest', 9, 'sw'),
+    L(2, 1, 'mountains', 8, 'sw'),
+    L(2, 2, 'fields', 10, 'sw'),
+    L(3, 2, 'pasture', 12, 'sw'),
+  ],
+  fog: {
+    at: [ax(-3, 1), ax(-3, 2), ax(-2, 0), ax(-2, 1), ax(-2, 2), ax(-1, 3), ax(0, 3), ax(1, 4), ax(2, 4), ax(2, 5), ax(3, 4), ax(3, 5)],
+    hexes: FOG_HEXES,
+    numbers: many<number>([[3, 2], [4, 1], [5, 1], [6, 1], [8, 1], [9, 1], [10, 1], [11, 1], [12, 1]]),
+  },
+  frame: rowsOf([
+    [-4, 4, 4],
+    [-3, 0, 6],
+    [-2, -1, 6],
+    [-1, -1, 7],
+    [0, -1, 6],
+    [1, -1, 7],
+    [2, -1, 6],
+    [3, 0, 6],
+  ]),
+  harbors: [
+    { sea: ax(-4, 4), land: ax(-3, 4), type: 'any' },
+    { sea: ax(-3, 6), land: ax(-3, 5), type: 'wool' },
+    { sea: ax(-2, 6), land: ax(-1, 6), type: 'grain' },
+    { sea: ax(0, 6), land: ax(0, 5), type: 'any' },
+    { sea: ax(1, 0), land: ax(0, 0), type: 'ore' },
+    { sea: ax(2, 0), land: ax(1, 1), type: 'lumber' },
+    { sea: ax(3, 1), land: ax(3, 2), type: 'any' },
+    { sea: ax(3, 3), land: ax(2, 2), type: 'brick' },
+  ],
+  robber: ax(3, 2),
+  pirate: ax(3, 6),
+  notes: 'Known islands, fog spaces, harbors, robber (on the 12) and pirate as printed; the sea rim is approximate.',
+};
+
+/** The Fog Islands, 4 players (rulebook p. 9). */
+export const FOG_ISLANDS_4: SeafarersMap = {
+  id: 'fog-islands-4',
+  name: 'The Fog Islands',
+  players: 4,
+  vpToWin: 12,
+  islandBonusVP: 0,
+  setupIslands: 'any',
+  land: [
+    L(-3, 3, 'hills', 4, 'ne'),
+    L(-3, 4, 'fields', 10, 'ne'),
+    L(-3, 5, 'mountains', 3, 'ne'),
+    L(-2, 3, 'pasture', 9, 'ne'),
+    L(-2, 4, 'forest', 6, 'ne'),
+    L(-2, 5, 'hills', 12, 'ne'),
+    L(-1, 5, 'pasture', 10, 'ne'),
+    L(-1, 6, 'mountains', 8, 'ne'),
+    L(0, 5, 'fields', 11, 'ne'),
+    L(1, 6, 'forest', 5, 'ne'),
+    L(0, 0, 'mountains', 3, 'sw'),
+    L(1, 0, 'fields', 6, 'sw'),
+    L(1, 1, 'forest', 4, 'sw'),
+    L(2, 0, 'hills', 9, 'sw'),
+    L(2, 1, 'pasture', 8, 'sw'),
+    L(3, 1, 'pasture', 2, 'sw'),
+    L(3, 2, 'forest', 5, 'sw'),
+  ],
+  fog: {
+    at: [ax(-3, 1), ax(-2, 0), ax(-2, 1), ax(-1, 2), ax(0, 2), ax(0, 3), ax(1, 3), ax(1, 4), ax(2, 3), ax(2, 4), ax(3, 4), ax(3, 5)],
+    hexes: FOG_HEXES,
+    numbers: many<number>([[3, 1], [4, 1], [5, 1], [6, 1], [8, 1], [9, 1], [10, 1], [11, 2], [12, 1]]),
+  },
+  frame: rowsOf([
+    [-4, 3, 4],
+    [-3, 0, 6],
+    [-2, -1, 6],
+    [-1, -1, 7],
+    [0, -1, 6],
+    [1, -1, 7],
+    [2, -1, 6],
+    [3, 0, 6],
+    [4, 1, 4],
+  ]),
+  harbors: [
+    { sea: ax(-4, 3), land: ax(-3, 3), type: 'wool' },
+    { sea: ax(-4, 4), land: ax(-3, 5), type: 'grain' },
+    { sea: ax(-3, 6), land: ax(-3, 5), type: 'any' },
+    { sea: ax(-2, 6), land: ax(-1, 6), type: 'brick' },
+    { sea: ax(0, 6), land: ax(1, 6), type: 'any' },
+    { sea: ax(0, -1), land: ax(0, 0), type: 'lumber' },
+    { sea: ax(2, -1), land: ax(1, 0), type: 'ore' },
+    { sea: ax(3, 0), land: ax(3, 1), type: 'any' },
+    { sea: ax(4, 1), land: ax(3, 1), type: 'any' },
+  ],
+  robber: ax(-2, 5),
+  pirate: ax(4, 4),
+  notes: 'Known islands, fog spaces, harbors, robber (on the 12) and pirate as printed; the sea rim is approximate.',
+};
+
+export const SEAFARERS_MAPS = { NEW_SHORES_3, NEW_SHORES_4, FOUR_ISLANDS_3, FOUR_ISLANDS_4, THROUGH_DESERT_3, THROUGH_DESERT_4, FOG_ISLANDS_3, FOG_ISLANDS_4 };

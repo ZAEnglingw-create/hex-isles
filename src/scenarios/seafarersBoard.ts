@@ -6,6 +6,10 @@ import type { SeafarersMap } from './seafarersMaps';
 export function buildSeafarersBoard(map: SeafarersMap): Board {
   const landKeys = new Set(map.land.map((h) => axialKey(...h.at)));
   const hexes: HexSpec[] = map.land.map((h) => ({ q: h.at[0], r: h.at[1], terrain: h.terrain, number: h.number }));
+  for (const at of map.fog?.at ?? []) {
+    landKeys.add(axialKey(...at));
+    hexes.push({ q: at[0], r: at[1], terrain: 'fog', number: null });
+  }
   const seen = new Set(landKeys);
   for (const [q, r] of map.frame) {
     const k = axialKey(q, r);
@@ -32,5 +36,6 @@ export function buildSeafarersBoard(map: SeafarersMap): Board {
     setupIslands: map.setupIslands === 'main' ? [...mainIslands] : null,
     pirateStart: idAt(map.pirate),
   };
+  if (map.fog) board.fogStack = { hexes: [...map.fog.hexes], numbers: [...map.fog.numbers] };
   return board;
 }

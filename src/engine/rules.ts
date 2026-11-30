@@ -1,6 +1,7 @@
 // The rules engine. Pure functions over (board, state). `applyAction` clones state, mutates the
 // clone and returns it, throwing an Error for any illegal action.
 import { nextRandom, Rng } from './rng';
+import { assignIslands, refreshTerrainFlags } from './board';
 import {
   COSTS,
   RESOURCES,
@@ -37,6 +38,11 @@ export function createGame(board: Board, configs: PlayerConfig[], opts: GameOpti
     ...Array<DevCardType>(2).fill('monopoly'),
   ];
   rng.shuffle(deck);
+  const fog = board.fogStack ? { hexes: [...board.fogStack.hexes], numbers: [...board.fogStack.numbers], revealed: {} } : undefined;
+  if (fog) {
+    rng.shuffle(fog.hexes);
+    rng.shuffle(fog.numbers);
+  }
   const n = configs.length;
   const first = opts.firstPlayer ?? rng.int(n);
   const order = Array.from({ length: n }, (_, i) => (first + i) % n);
@@ -81,6 +87,7 @@ export function createGame(board: Board, configs: PlayerConfig[], opts: GameOpti
     vpToWin: opts.vpToWin ?? board.vpToWin,
     tradesThisTurn: 0,
     stats: emptyStats(players.length),
+    ...(fog ? { fog } : {}),
     ...(board.seafarers
       ? {
           ships: {},
@@ -119,7 +126,7 @@ export function vertexIsland(board: Board, v: number): number {
   let desert = -1;
   for (const h of board.vertices[v].hexes) {
     const t = board.hexes[h].terrain;
-    if (t === 'sea') continue;
+    if (t === 'sea' || t === 'fog') continue;
     if (t !== 'desert') return board.hexes[h].island;
     desert = board.hexes[h].island;
   }
@@ -241,7 +248,7 @@ export function legalCities(state: GameState, pid: number): number[] {
 }
 
 export function legalRobberHexes(board: Board, state: GameState): number[] {
-  return board.hexes.filter((h) => h.terrain !== 'sea' && h.id !== state.robberHex).map((h) => h.id);
+  return board.hexes.filter((h) => h.terrain !== 'sea' && h.terrain !== 'fog' && h.id !== state.robberHex).map((h) => h.id);
 }
 
 export function playersOnHex(board: Board, state: GameState, hex: number): number[] {
@@ -355,6 +362,59 @@ function gain(s: GameState, pid: number, r: Resource, n: number) {
   s.players[pid].resources[r] += n;
   s.estimates[pid][r] += n;
   s.bank[r] -= n;
+}
+
+/**
+ * The Fog Islands: a road or ship whose end touches an unexplored space turns it over. Land gets
+ * the next number disc and pays its builder 1 card (a gold field: 1 card of choice).
+ * The board is updated in place (it is rebuilt from `state.fog.revealed` when a game is loaded).
+ */
+function explore(board: Board, s: GameState, pid: number, edge: number) {
+  if (!s.fog) return;
+  const found = new Set<number>();
+  for (const v of board.edges[edge].v)
+    for (const h of board.vertices[v].hexes) if (board.hexes[h].terrain === 'fog' && !s.fog.revealed[h]) found.add(h);
+  for (const h of [...found].sort((a, b) => a - b)) {
+    const terrain = s.fog.hexes.shift() ?? 'sea';
+    const number = terrain === 'sea' ? null : s.fog.numbers.shift() ?? null;
+    s.fog.revealed[h] = { terrain, number };
+    s.events.push({ type: 'discover', player: pid, hex: h, terrain, number });
+    const name = terrain === 'sea' ? 'open sea' : terrain === 'gold' ? 'a gold field' : `${terrain === 'hills' ? 'hills' : terrain === 'mountains' ? 'mountains' : terrain}`;
+    const r = TERRAIN_RESOURCE[terrain];
+    if (r && s.bank[r] > 0) {
+      gain(s, pid, r, 1);
+      log(s, `${s.players[pid].name} discovers ${name}${number ? ` (${number})` : ''} and takes 1 ${r}.`, 'build', pid);
+    } else if (terrain === 'gold') {
+      s.pendingGold ??= {};
+      s.pendingGold[pid] = (s.pendingGold[pid] ?? 0) + 1;
+      log(s, `${s.players[pid].name} discovers a gold field${number ? ` (${number})` : ''} and chooses 1 resource.`, 'build', pid);
+    } else log(s, `${s.players[pid].name} discovers ${name}${number ? ` (${number})` : ''}.`, 'build', pid);
+  }
+  if (found.size) syncFog(board, s);
+}
+
+/** Apply the explored fog spaces of `state` to the board (after exploring, or when loading a game). */
+export function syncFog(board: Board, state: GameState) {
+  if (!state.fog) return;
+  const changed = new Set<number>();
+  for (const [id, t] of Object.entries(state.fog.revealed)) {
+    const h = board.hexes[Number(id)];
+    if (h.terrain !== 'fog') continue;
+    h.terrain = t.terrain;
+    h.number = t.number;
+    changed.add(h.id);
+  }
+  if (!changed.size) return;
+  refreshTerrainFlags(board.hexes, board.vertices, board.edges, changed);
+  assignIslands(board.hexes);
+}
+
+/** After exploring: a discovered gold field is chosen before play goes on. */
+function goldAfterExplore(s: GameState) {
+  if (s.phase !== 'gold' && s.pendingGold && Object.keys(s.pendingGold).length) {
+    s.phaseAfterGold = s.phase;
+    s.phase = 'gold';
+  }
 }
 
 function pay(s: GameState, pid: number, cost: Partial<ResourceCounts>) {
@@ -631,11 +691,13 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
         s.ships![action.edge] = pid;
         me.shipsLeft = (me.shipsLeft ?? 15) - 1;
         s.events.push({ type: 'build', what: 'ship', player: pid, at: action.edge });
+        explore(board, s, pid, action.edge);
       } else {
         assert(legalSetupRoads(board, s).includes(action.edge), 'Road must touch the settlement just placed');
         s.roads[action.edge] = pid;
         me.roadsLeft--;
         s.events.push({ type: 'build', what: 'road', player: pid, at: action.edge });
+        explore(board, s, pid, action.edge);
       }
       s.setupOrder.shift();
       s.setupLastSettlement = null;
@@ -732,6 +794,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       me.roadsLeft--;
       s.events.push({ type: 'build', what: 'road', player: pid, at: action.edge });
       log(s, `${me.name} builds a road${free ? ' (Road Building)' : ''}.`, 'build');
+      explore(board, s, pid, action.edge);
       updateLongestRoad(board, s);
       if (free) {
         s.roadBuildingLeft--;
@@ -901,6 +964,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       (s.shipsBuiltThisTurn ??= []).push(action.edge);
       s.events.push({ type: 'build', what: 'ship', player: pid, at: action.edge });
       log(s, `${me.name} builds a ship${free ? ' (Road Building)' : ''}.`, 'build');
+      explore(board, s, pid, action.edge);
       updateLongestRoad(board, s);
       if (free) {
         s.roadBuildingLeft--;
@@ -920,6 +984,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       s.shipMovedThisTurn = true;
       s.events.push({ type: 'shipMoved', player: pid, from: action.from, to: action.to });
       log(s, `${me.name} moves a ship.`, 'build');
+      explore(board, s, pid, action.to);
       updateLongestRoad(board, s);
       break;
     }
@@ -951,6 +1016,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
     default:
       throw new Error(`Unknown action ${(action as Action).type}`);
   }
+  goldAfterExplore(s);
   checkWin(s);
   return s;
 }

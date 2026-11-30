@@ -105,35 +105,8 @@ export function buildBoard(spec: MapSpec): Board {
     }
   }
 
-  const isLand = (h: Hex) => h.terrain !== 'sea';
-  for (const v of vertices) {
-    const land = v.hexes.some((h) => isLand(hexes[h]));
-    const sea = v.hexes.some((h) => !isLand(hexes[h])) || v.hexes.length < 3;
-    v.land = land;
-    v.coastal = land && sea;
-  }
-  for (const e of edges) {
-    e.land = e.hexes.some((h) => isLand(hexes[h]));
-    e.sea = e.hexes.some((h) => !isLand(hexes[h])) || e.hexes.length < 2;
-  }
-
-  // Islands: flood fill connected land hexes.
-  let island = 0;
-  for (const h of hexes) {
-    if (!isLand(h) || h.island >= 0) continue;
-    const stack = [h.id];
-    h.island = island;
-    while (stack.length) {
-      const cur = hexes[stack.pop()!];
-      for (const n of cur.neighbors) {
-        if (isLand(hexes[n]) && hexes[n].island < 0) {
-          hexes[n].island = island;
-          stack.push(n);
-        }
-      }
-    }
-    island++;
-  }
+  refreshTerrainFlags(hexes, vertices, edges);
+  assignIslands(hexes);
 
   const harbors: HarborDef[] = [];
   for (const hs of spec.harbors) {
@@ -151,8 +124,8 @@ export function buildBoard(spec: MapSpec): Board {
     const id = hIndex.get(axialKey(...spec.robberStart));
     if (id !== undefined) robberStart = id;
   }
-  if (robberStart < 0) robberStart = hexes.findIndex((h) => h.terrain !== 'sea' && h.number === 12);
-  if (robberStart < 0) robberStart = hexes.findIndex((h) => h.terrain !== 'sea');
+  if (robberStart < 0) robberStart = hexes.findIndex((h) => isLandHex(h) && h.number === 12);
+  if (robberStart < 0) robberStart = hexes.findIndex((h) => isLandHex(h));
 
   return {
     hexes,
@@ -195,4 +168,51 @@ export function axialDistance(a: [number, number], b: [number, number]): number 
   const dq = a[0] - b[0];
   const dr = a[1] - b[1];
   return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+}
+
+const isLandHex = (h: Hex) => h.terrain !== 'sea' && h.terrain !== 'fog';
+
+/**
+ * Land / sea / coastal flags of corners and edges. Fog (unexplored) counts as neither: an edge
+ * between sea and fog takes a ship, an edge between two fog spaces takes nothing until one is explored.
+ */
+export function refreshTerrainFlags(hexes: Hex[], vertices: Vertex[], edges: Edge[], only?: Set<number>) {
+  for (const v of vertices) {
+    if (only && !v.hexes.some((h) => only.has(h))) continue;
+    const land = v.hexes.some((h) => isLandHex(hexes[h]));
+    const sea = v.hexes.some((h) => hexes[h].terrain === 'sea') || v.hexes.length < 3;
+    v.land = land;
+    v.coastal = land && sea;
+  }
+  for (const e of edges) {
+    if (only && !e.hexes.some((h) => only.has(h))) continue;
+    e.land = e.hexes.some((h) => isLandHex(hexes[h]));
+    e.sea = e.hexes.some((h) => hexes[h].terrain === 'sea') || e.hexes.length < 2;
+  }
+}
+
+/** Islands: flood fill connected land hexes (hexes that already have an island keep it). */
+export function assignIslands(hexes: Hex[]) {
+  let island = Math.max(-1, ...hexes.map((h) => h.island)) + 1;
+  for (const h of hexes) {
+    if (!isLandHex(h) || h.island >= 0) continue;
+    // a newly explored hex joins a neighbouring island if there is one
+    const joined = h.neighbors.map((n) => hexes[n]).find((n) => isLandHex(n) && n.island >= 0);
+    if (joined) {
+      h.island = joined.island;
+      continue;
+    }
+    const stack = [h.id];
+    h.island = island;
+    while (stack.length) {
+      const cur = hexes[stack.pop()!];
+      for (const n of cur.neighbors) {
+        if (isLandHex(hexes[n]) && hexes[n].island < 0) {
+          hexes[n].island = island;
+          stack.push(n);
+        }
+      }
+    }
+    island++;
+  }
 }

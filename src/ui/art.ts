@@ -13,6 +13,7 @@ export const TERRAIN_COLORS: Record<Terrain, [string, string]> = {
   desert: ['#f1dfae', '#c7a865'],
   gold: ['#ffe27a', '#c9971a'],
   sea: ['#2f7fb7', '#1b5a8c'],
+  fog: ['#eef3f7', '#b9c6d2'],
 };
 
 const TERRAIN_SIDE: Record<Terrain, string> = {
@@ -24,6 +25,7 @@ const TERRAIN_SIDE: Record<Terrain, string> = {
   desert: '#9c824b',
   gold: '#8c6a12',
   sea: '#123f63',
+  fog: '#7f8f9e',
 };
 
 export const RESOURCE_COLORS: Record<Resource, string> = {
@@ -481,7 +483,21 @@ export function terrainArt(t: Terrain, seed: number): string {
       return desertScene(r);
     case 'gold':
       return goldScene(r);
+    case 'fog':
+      return fogScene(r);
   }
+}
+
+/** Unexplored water: drifting mist bands and a question mark. */
+function fogScene(r: () => number): string {
+  const out: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const y = -0.5 + i * 0.3 + r() * 0.08;
+    const x = -0.75 + r() * 0.3;
+    out.push(`<path d="M${x},${y} q0.25,-0.09 0.5,0 t0.5,0 t0.45,0" stroke="#ffffff" stroke-width="0.07" stroke-linecap="round" fill="none" opacity="${0.55 + r() * 0.3}"/>`);
+  }
+  out.push(`<text y="0.17" text-anchor="middle" font-size="0.62" font-weight="700" font-family="Georgia, serif" fill="#5d6e7f" opacity="0.75">?</text>`);
+  return out.join('');
 }
 
 /** A tile with thickness: side wall, lit top, decorations, bevelled rim. */

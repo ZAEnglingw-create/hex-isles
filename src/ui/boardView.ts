@@ -218,6 +218,11 @@ export class BoardView {
     this.colors = colors;
   }
 
+  /** Redraw the tiles (The Fog Islands: after a fog space is turned over). */
+  refreshTiles() {
+    this.drawStatic();
+  }
+
   private drawStatic() {
     const { board } = this;
     let sea = '';

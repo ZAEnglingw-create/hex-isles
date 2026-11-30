@@ -13,7 +13,8 @@ export type Terrain =
   | 'mountains' // ore
   | 'desert'
   | 'gold' // Seafarers: resource of choice
-  | 'sea';
+  | 'sea'
+  | 'fog'; // Seafarers (The Fog Islands): unexplored, turned over when a road or ship reaches it
 
 export const TERRAIN_RESOURCE: Partial<Record<Terrain, Resource>> = {
   hills: 'brick',
@@ -83,6 +84,8 @@ export interface Board {
   robberStart: number;
   scenarioId: string;
   scenarioName: string;
+  /** The Fog Islands: face-down hexes and number discs that fill the fog spaces as they are explored. */
+  fogStack?: { hexes: Terrain[]; numbers: number[] };
   vpToWin: number;
   seafarers?: SeafarersRules;
 }
@@ -161,6 +164,7 @@ export type GameEvent =
   | { type: 'build'; what: 'road' | 'settlement' | 'city' | 'ship'; player: number; at: number }
   | { type: 'shipMoved'; player: number; from: number; to: number }
   | { type: 'islandBonus'; player: number; vp: number }
+  | { type: 'discover'; player: number; hex: number; terrain: Terrain; number: number | null }
   | { type: 'robber'; hex: number }
   | { type: 'pirate'; hex: number }
   | { type: 'steal'; thief: number; victim: number; resource: Resource | null }
@@ -216,6 +220,8 @@ export interface GameState {
   pirateHex?: number | null;
   pendingGold?: Record<number, number>; // player -> number of free resources to choose
   phaseAfterGold?: Phase;
+  /** The Fog Islands: the shuffled face-down stacks and what has been turned over (hex id -> tile). */
+  fog?: { hexes: Terrain[]; numbers: number[]; revealed: Record<number, { terrain: Terrain; number: number | null }> };
   shipMovedThisTurn?: boolean;
   shipsBuiltThisTurn?: number[]; // edges of ships built this turn (cannot move them)
   homeIslands?: number[][]; // per player: islands of their starting settlements

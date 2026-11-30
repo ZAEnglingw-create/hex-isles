@@ -67,7 +67,7 @@ export function playerBars(title: string, rows: { label: string; avatar: string;
 export function hexName(board: Board, id: number): string {
   const h = board.hexes[id];
   const r = TERRAIN_RESOURCE[h.terrain];
-  const name = { hills: 'Hills', forest: 'Forest', pasture: 'Pasture', fields: 'Fields', mountains: 'Mountains', desert: 'Desert', gold: 'Gold field', sea: 'Sea' }[h.terrain];
+  const name = { hills: 'Hills', forest: 'Forest', pasture: 'Pasture', fields: 'Fields', mountains: 'Mountains', desert: 'Desert', gold: 'Gold field', sea: 'Sea', fog: 'Fog' }[h.terrain];
   return `${name}${h.number ? ` ${h.number}` : ''}${r ? ` (${r})` : ''}`;
 }
 

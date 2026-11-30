@@ -1,6 +1,15 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver13 — The Fog Islands
+- **New Seafarers scenario: *The Fog Islands*** (3 or 4 players, 12 VP), the official maps: two known islands with 12 fog spaces between them.
+  - Build a road or ship that touches a fog space and it is turned over from a shuffled face-down stack (2 sea, 2 gold, 2 hills, 1 forest, 1 pasture, 2 fields, 2 mountains).
+  - Land gets the next face-down number disc, and you take 1 card of its resource (a gold field: 1 card of your choice).
+  - Start on one island or both. The robber starts on the 12.
+- Computer players plan voyages into the fog: about 7–8 of the 12 spaces are explored per game.
+- Explored spaces are kept in saved games.
+- Measured over 300 bot games each: 29 rounds with 3 players, 21 with 4; no rule errors. The first player has an edge here (46–47% of wins), because they are first to reach the fog.
+
 ## Ver12 — Flat board, reworked dice
 - **Flat board:** the tilted 3D view is gone (and its button); the board is always seen straight from above.
 - **Dice reworked:** the dice are thrown in from below, tumble, bounce once and settle flat on the dice tray in the bottom-left corner, which then shows the result. They no longer land half off the screen or beside a second pair of dice. The tray dice are a little larger, and the total pops up beside them.

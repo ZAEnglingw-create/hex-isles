@@ -175,7 +175,7 @@ const jitter = (c: Ctx, part?: 'expansion' | 'building') => {
   const n = part ? c.prof.noiseBy?.[part] ?? c.prof.noise : c.prof.noise;
   return n ? 1 + (c.rng.next() * 2 - 1) * n : 1;
 };
-const GOAL_PART: Record<string, 'expansion' | 'building'> = { settlement: 'expansion', road: 'expansion', city: 'building', dev: 'building' };
+const GOAL_PART: Record<string, 'expansion' | 'building'> = { settlement: 'expansion', road: 'expansion', explore: 'expansion', city: 'building', dev: 'building' };
 
 /** How much this bot wants one more card of each resource right now. */
 function resourceValues(c: Ctx, need?: Partial<ResourceCounts>): ResourceCounts {
@@ -353,8 +353,8 @@ function distanceOk(board: Board, state: GameState, v: number): boolean {
 // Goals
 // ------------------------------------------------------------------------------------------------
 interface Goal {
-  kind: 'city' | 'settlement' | 'road' | 'dev';
-  target?: number; // vertex for city/settlement; edge for road
+  kind: 'city' | 'settlement' | 'road' | 'dev' | 'explore';
+  target?: number; // vertex for city/settlement/explore (a corner touching fog); edge for road
   cost: Partial<ResourceCounts>;
   value: number;
   utility: number;
@@ -431,6 +431,26 @@ function buildGoals(c: Ctx): Goal[] {
       const value = (1 * urgency + spotValue(c, v) + opponentsWant(c, v)) * style.settlement * contested - d * (board.seafarers ? 0.08 : 0.12);
       const cost = addCost(addCost(COSTS.settlement, COSTS.road, nRoads), COSTS.ship, nShips);
       goals.push({ kind: 'settlement', target: v, cost, value, utility: 0, label: `settlement at ${v} (+${d} roads)` });
+    }
+  }
+  // The Fog Islands: sail or build to the fog; each new land pays a card and opens building spots
+  const fog = state.fog;
+  if (fog && fog.hexes.length && (me.shipsLeft ?? 0) + me.roadsLeft > 0) {
+    const paths = roadPaths(board, state, pid, 6);
+    const landLeft = fog.hexes.filter((t) => t !== 'sea').length / fog.hexes.length;
+    let best: { v: number; d: number; ships: number } | null = null;
+    for (const h of board.hexes) {
+      if (h.terrain !== 'fog') continue;
+      for (const v of h.vertices) {
+        const d = paths.dist.get(v);
+        if (d === undefined || d < 1) continue;
+        if (!best || d < best.d) best = { v, d, ships: paths.ships.get(v) ?? 0 };
+      }
+    }
+    if (best && best.d - best.ships <= me.roadsLeft && best.ships <= (me.shipsLeft ?? 0)) {
+      const value = ((0.7 + 0.75 * landLeft) * style.road * (1 - c.progress * 0.5) - best.d * 0.07) * (board.seafarers ? 1 : 0);
+      const cost = addCost(addCost({}, COSTS.road, best.d - best.ships), COSTS.ship, best.ships);
+      if (value > 0) goals.push({ kind: 'explore', target: best.v, cost, value, utility: 0, label: `explore the fog (${best.d} pieces)` });
     }
   }
   if (state.devDeck.length > 0) {
@@ -586,6 +606,7 @@ function seaSetupAdjust(c: Ctx, v: number): number {
   adj -= rivals * 0.08;
   return adj;
 }
+
 
 /** Seafarers: is a starting ship better than a road? Returns the ship edge or null. */
 function setupShip(c: Ctx, roadScore: number): number | null {
@@ -872,6 +893,13 @@ function goalAction(c: Ctx, g: Goal): Action | null {
         if (canAfford(me, COSTS.ship) && legalShips(board, state, pid).includes(e)) return { type: 'buildShip', edge: e };
       } else if (canAfford(me, COSTS.road) && legalRoads(board, state, pid).includes(e)) return { type: 'buildRoad', edge: e };
     }
+  }
+  if (g.kind === 'explore') {
+    const paths = roadPaths(board, state, pid, 6);
+    const e = paths.firstEdge.get(g.target!);
+    if (e === undefined) return null;
+    if (paths.firstShip.get(g.target!)) return canAfford(me, COSTS.ship) && legalShips(board, state, pid).includes(e) ? { type: 'buildShip', edge: e } : null;
+    return canAfford(me, COSTS.road) && legalRoads(board, state, pid).includes(e) ? { type: 'buildRoad', edge: e } : null;
   }
   if (g.kind === 'road' && canAfford(me, COSTS.road)) {
     const e = bestRoadExtension(c);

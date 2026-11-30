@@ -59,6 +59,7 @@ players get the other characters.
 | Claude's Isle | 3–4 | 10 | Designed and playtested by AI (see docs/claudes-isle.md) |
 | ⚓ Heading for New Shores | 3–4 | 14 | Seafarers: official maps; sail to small islands (+2 VP each) |
 | ⚓ The Four Islands | 3–4 | 13 | Seafarers: official maps; four islands, +2 VP per new island |
+| ⚓ The Fog Islands | 3–4 | 12 | Seafarers: official maps; explore the fog by road or ship, new land pays 1 card |
 | ⚓ Through the Desert | 3–4 | 14 | Seafarers: official maps; cross the desert or sail to new regions (+2 VP each) |
 | ⚓ New World | 3–4 | 12 | Seafarers: random archipelago every game |
 | Duel Isle | 2 | 9 | Original 16-hex design for one-on-one games |
