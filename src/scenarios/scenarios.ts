@@ -5,7 +5,7 @@ import { hexesInRadius } from '../engine/board';
 import type { HarborType, Terrain } from '../engine/types';
 import type { ScenarioDef } from './generator';
 import { CLAUDE_ISLE } from './claudeIsle';
-import { FOUR_ISLANDS_3, FOUR_ISLANDS_4, NEW_SHORES_3, NEW_SHORES_4 } from './seafarersMaps';
+import { FOUR_ISLANDS_3, FOUR_ISLANDS_4, NEW_SHORES_3, NEW_SHORES_4, THROUGH_DESERT_3, THROUGH_DESERT_4 } from './seafarersMaps';
 
 const rep = <T,>(v: T, n: number): T[] => Array(n).fill(v);
 
@@ -223,6 +223,14 @@ export const SEAFARERS_SCENARIOS: ScenarioDef[] = [
     description: 'Seafarers: four islands. Start on one or two of them; every other island gives +2 VP for your first settlement there. 13 VP.',
     seafarers: { maps: { 3: FOUR_ISLANDS_3, 4: FOUR_ISLANDS_4 } },
     source: 'Seafarers rulebook (2025), pages 6–7.',
+  },
+  {
+    ...seaStub(14),
+    id: 'sf-desert',
+    name: 'Through the Desert',
+    description: 'Seafarers: a desert splits the big island. Start on the main part; cross the desert by road or sail to the islands. +2 VP for your first settlement in each unexplored region. 14 VP.',
+    seafarers: { maps: { 3: THROUGH_DESERT_3, 4: THROUGH_DESERT_4 } },
+    source: 'Seafarers rulebook (2025), pages 10–11.',
   },
   {
     ...seaStub(12),

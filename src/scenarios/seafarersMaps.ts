@@ -26,7 +26,7 @@ export interface SeafarersMap {
 }
 
 /** Row/column (as read off the rulebook page) to axial: odd rows k -> q offsets. */
-const ROW_OFFSET: Record<number, number> = { [-3]: 2, [-2]: 2, [-1]: 1, 0: 1, 1: 0, 2: 0, 3: -1, 4: -1 };
+const ROW_OFFSET: Record<number, number> = { [-4]: 3, [-3]: 2, [-2]: 2, [-1]: 1, 0: 1, 1: 0, 2: 0, 3: -1, 4: -1 };
 export const ax = (row: number, k: number): [number, number] => [k + ROW_OFFSET[row], row];
 
 const L = (row: number, k: number, terrain: Terrain, number: number | null, island = 'main'): SeaHexDef => ({ at: ax(row, k), terrain, number, island });
@@ -273,4 +273,138 @@ export const FOUR_ISLANDS_4: SeafarersMap = {
   notes: 'Land, numbers, harbors, robber (on the 12) and pirate as printed; the sea rim is approximate.',
 };
 
-export const SEAFARERS_MAPS = { NEW_SHORES_3, NEW_SHORES_4, FOUR_ISLANDS_3, FOUR_ISLANDS_4 };
+const rowsOf = (spec: [number, number, number][]) => spec.flatMap(([r, from, to]) => Array.from({ length: to - from + 1 }, (_, i) => ax(r, from + i)));
+
+/**
+ * Through the Desert, 3 players (rulebook p. 10). Bonus regions follow the rulebook: the strip
+ * beyond the desert and each small island count as unexplored regions. Deserts belong to the
+ * main island.
+ */
+export const THROUGH_DESERT_3: SeafarersMap = {
+  id: 'through-desert-3',
+  name: 'Through the Desert',
+  players: 3,
+  vpToWin: 14,
+  islandBonusVP: 2,
+  setupIslands: 'main',
+  land: [
+    L(-3, 1, 'gold', 4, 'strip'),
+    L(-2, 0, 'forest', 3, 'strip'),
+    L(-1, 0, 'fields', 6, 'strip'),
+    L(-3, 2, 'desert', null),
+    L(-2, 1, 'desert', null),
+    L(-1, 1, 'desert', null),
+    L(-2, 2, 'forest', 4),
+    L(-1, 2, 'hills', 5),
+    L(-1, 3, 'pasture', 6),
+    L(0, 1, 'mountains', 3),
+    L(0, 2, 'forest', 10),
+    L(1, 0, 'forest', 11),
+    L(1, 1, 'hills', 6),
+    L(1, 2, 'fields', 2),
+    L(1, 3, 'hills', 9),
+    L(2, 0, 'mountains', 10),
+    L(2, 1, 'fields', 9),
+    L(2, 2, 'forest', 8),
+    L(3, 1, 'pasture', 8),
+    L(3, 2, 'pasture', 4),
+    L(-3, 4, 'mountains', 8, 'ne'),
+    L(-2, 4, 'pasture', 12, 'ne'),
+    L(0, 4, 'gold', 5, 'e'),
+    L(2, 4, 'fields', 9, 'se'),
+    L(3, 4, 'mountains', 5, 'se'),
+  ],
+  frame: rowsOf([
+    [-4, 1, 1],
+    [-3, 0, 5],
+    [-2, 0, 5],
+    [-1, 0, 5],
+    [0, -1, 5],
+    [1, 0, 5],
+    [2, -1, 5],
+    [3, 0, 5],
+    [4, 1, 1],
+  ]),
+  harbors: [
+    { sea: ax(-3, 3), land: ax(-2, 2), type: 'lumber' },
+    { sea: ax(0, 0), land: ax(1, 1), type: 'grain' },
+    { sea: ax(0, 3), land: ax(1, 3), type: 'any' },
+    { sea: ax(2, 3), land: ax(1, 3), type: 'any' },
+    { sea: ax(2, -1), land: ax(1, 0), type: 'wool' },
+    { sea: ax(3, 0), land: ax(3, 1), type: 'ore' },
+    { sea: ax(3, 3), land: ax(3, 2), type: 'any' },
+    { sea: ax(4, 1), land: ax(3, 1), type: 'brick' },
+  ],
+  robber: ax(-2, 1),
+  pirate: ax(-4, 1),
+  notes: 'Land, numbers, harbors, robber (in the desert) and pirate as printed; the sea rim is approximate.',
+};
+
+/** Through the Desert, 4 players (rulebook p. 11). */
+export const THROUGH_DESERT_4: SeafarersMap = {
+  id: 'through-desert-4',
+  name: 'Through the Desert',
+  players: 4,
+  vpToWin: 14,
+  islandBonusVP: 2,
+  setupIslands: 'main',
+  land: [
+    L(-3, 1, 'gold', 10, 'strip'),
+    L(-2, 0, 'mountains', 11, 'strip'),
+    L(-1, 0, 'fields', 8, 'strip'),
+    L(-3, 2, 'desert', null),
+    L(-2, 1, 'desert', null),
+    L(-1, 1, 'desert', null),
+    L(-3, 3, 'forest', 5),
+    L(-2, 2, 'hills', 3),
+    L(-2, 3, 'pasture', 6),
+    L(-1, 2, 'mountains', 8),
+    L(-1, 3, 'fields', 10),
+    L(-1, 4, 'forest', 4),
+    L(0, 1, 'forest', 10),
+    L(0, 2, 'hills', 11),
+    L(0, 3, 'pasture', 9),
+    L(1, 0, 'hills', 12),
+    L(1, 1, 'hills', 6),
+    L(1, 2, 'fields', 5),
+    L(1, 3, 'forest', 8),
+    L(2, 0, 'pasture', 3),
+    L(2, 1, 'pasture', 11),
+    L(2, 2, 'mountains', 4),
+    L(3, 2, 'forest', 9),
+    L(-3, 5, 'mountains', 9, 'ne'),
+    L(-2, 5, 'fields', 4, 'ne'),
+    L(-1, 6, 'hills', 2, 'ne'),
+    L(1, 5, 'gold', 5, 'e'),
+    L(1, 6, 'pasture', 3, 'e'),
+    L(3, 4, 'mountains', 6, 'se'),
+    L(3, 5, 'fields', 12, 'se'),
+  ],
+  frame: rowsOf([
+    [-4, 1, 1],
+    [-3, 0, 6],
+    [-2, -1, 6],
+    [-1, 0, 6],
+    [0, -1, 6],
+    [1, 0, 6],
+    [2, -1, 6],
+    [3, 0, 6],
+    [4, 1, 1],
+  ]),
+  harbors: [
+    { sea: ax(-3, 4), land: ax(-3, 3), type: 'brick' },
+    { sea: ax(-2, 4), land: ax(-1, 4), type: 'any' },
+    { sea: ax(0, 4), land: ax(-1, 4), type: 'any' },
+    { sea: ax(0, 0), land: ax(0, 1), type: 'wool' },
+    { sea: ax(2, 3), land: ax(1, 3), type: 'any' },
+    { sea: ax(2, -1), land: ax(2, 0), type: 'grain' },
+    { sea: ax(3, 1), land: ax(2, 0), type: 'ore' },
+    { sea: ax(3, 3), land: ax(3, 2), type: 'lumber' },
+    { sea: ax(4, 1), land: ax(3, 2), type: 'any' },
+  ],
+  robber: ax(-2, 1),
+  pirate: ax(-4, 1),
+  notes: 'Land, numbers, harbors, robber (in the desert) and pirate as printed; the sea rim is approximate.',
+};
+
+export const SEAFARERS_MAPS = { NEW_SHORES_3, NEW_SHORES_4, FOUR_ISLANDS_3, FOUR_ISLANDS_4, THROUGH_DESERT_3, THROUGH_DESERT_4 };

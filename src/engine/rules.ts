@@ -115,8 +115,15 @@ export function isSetupPhase(state: GameState): boolean {
 
 /** Island id of a building spot (-1 if it touches no land). */
 export function vertexIsland(board: Board, v: number): number {
-  for (const h of board.vertices[v].hexes) if (board.hexes[h].terrain !== 'sea') return board.hexes[h].island;
-  return -1;
+  // a spot between the desert and other land belongs to that land's region
+  let desert = -1;
+  for (const h of board.vertices[v].hexes) {
+    const t = board.hexes[h].terrain;
+    if (t === 'sea') continue;
+    if (t !== 'desert') return board.hexes[h].island;
+    desert = board.hexes[h].island;
+  }
+  return desert;
 }
 
 function edgeFree(state: GameState, e: number): boolean {

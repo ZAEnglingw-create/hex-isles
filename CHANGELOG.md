@@ -1,7 +1,14 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
-## Unreleased (next: Ver10)
+## Ver10 — Through the Desert
+- **New Seafarers scenario: *Through the Desert*** (3 or 4 players, 14 VP), the official maps:
+  - A band of three deserts splits the big island. Everyone starts on the main part.
+  - The strip of land beyond the desert and each small island are *unexplored regions*: your first settlement in each earns +2 VP. Reach the strip by road across the desert edge or by ship.
+  - The robber starts in the desert.
+  - Two gold fields; 8 harbors (3 players) or 9 harbors (4 players).
+- Bonus regions now come from the map itself, so land joined by a desert can still count as a separate region. A spot touching both desert and the strip belongs to the strip.
+- Measured over 150 bot games each: about 24 rounds with 3 players and 18 with 4. No rule errors.
 - **Smarter starting placement for computer players:**
   - They no longer count island bonuses for starting settlements, which can never earn them.
   - They weigh room to grow on an island.

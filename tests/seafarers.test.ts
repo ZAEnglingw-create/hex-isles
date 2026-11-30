@@ -283,12 +283,12 @@ describe('computer players at sea', () => {
   });
 });
 
-import { FOUR_ISLANDS_3, FOUR_ISLANDS_4, NEW_SHORES_3, type SeafarersMap } from '../src/scenarios/seafarersMaps';
+import { FOUR_ISLANDS_3, FOUR_ISLANDS_4, NEW_SHORES_3, THROUGH_DESERT_3, THROUGH_DESERT_4, type SeafarersMap } from '../src/scenarios/seafarersMaps';
 import { newWorldMap } from '../src/scenarios/newWorld';
 import { AXIAL_DIRS as DIRS, axialKey as AK } from '../src/engine/board';
 
 /** Check a map against the rulebook component table and general sanity rules. */
-function checkMap(m: SeafarersMap, hexes: number[], discs: number[], harbors: [number, number]) {
+function checkMap(m: SeafarersMap, hexes: number[], discs: number[], harbors: [number, number], regionsTouch = false) {
   const kinds = ['gold', 'hills', 'forest', 'pasture', 'fields', 'mountains', 'desert'];
   expect(kinds.map((k) => m.land.filter((h) => h.terrain === k).length)).toEqual(hexes);
   const nums = m.land.map((h) => h.number).filter((n): n is number => n !== null);
@@ -298,7 +298,8 @@ function checkMap(m: SeafarersMap, hexes: number[], discs: number[], harbors: [n
   const isl = new Map(m.land.map((h) => [AK(...h.at), h.island]));
   for (const h of m.land) for (const [dq, dr] of DIRS) {
     const n = isl.get(AK(h.at[0] + dq, h.at[1] + dr));
-    if (n !== undefined) expect(n).toBe(h.island); // labelled islands = connected land
+    if (n !== undefined && !(regionsTouch && (h.terrain === 'desert' || m.land.find((x) => AK(...x.at) === AK(h.at[0] + dq, h.at[1] + dr))!.terrain === 'desert')))
+      expect(n).toBe(h.island); // labelled islands = connected land (a desert may join regions)
   }
   const frame = new Set(m.frame.map((c) => AK(...c)));
   for (const h of m.land) expect(frame.has(AK(...h.at))).toBe(true);
@@ -334,6 +335,32 @@ describe('all Seafarers maps match the rulebook', () => {
     const b = checkMap(FOUR_ISLANDS_4, [0, 4, 5, 5, 5, 4, 0], [1, 2, 3, 3, 2, 2, 3, 3, 3, 1], [5, 4]);
     expect(b.hexes[b.robberStart].number).toBe(12);
     expect(new Set(FOUR_ISLANDS_4.land.map((h) => h.island)).size).toBe(4);
+  });
+  it('Through the Desert, 3 players', () => {
+    const b = checkMap(THROUGH_DESERT_3, [2, 3, 5, 4, 4, 4, 3], [1, 2, 3, 3, 3, 3, 3, 2, 1, 1], [5, 3], true);
+    expect(b.hexes[b.robberStart].terrain).toBe('desert');
+  });
+  it('Through the Desert, 4 players', () => {
+    const b = checkMap(THROUGH_DESERT_4, [2, 5, 5, 5, 5, 5, 3], [1, 3, 3, 3, 3, 3, 3, 3, 3, 2], [5, 4], true);
+    expect(b.hexes[b.robberStart].terrain).toBe('desert');
+  });
+  it('Through the Desert: the strip beyond the desert is its own bonus region', () => {
+    const b = buildSeafarersBoard(THROUGH_DESERT_3);
+    const main = b.seafarers!.setupIslands!;
+    expect(main).toHaveLength(1);
+    const kind = (v: number) => b.vertices[v].hexes.map((h) => b.hexes[h].terrain);
+    let strip = 0, desertOnly = 0;
+    for (let v = 0; v < b.vertices.length; v++) {
+      const land = b.vertices[v].hexes.filter((h) => b.hexes[h].terrain !== 'sea');
+      if (!land.length) continue;
+      const isl = vertexIsland(b, v);
+      if (land.every((h) => b.hexes[h].terrain === 'desert')) { desertOnly++; expect(isl).toBe(main[0]); }
+      if (land.some((h) => b.hexes[land[0]].island !== main[0] && b.hexes[h].terrain !== 'desert')) {
+        if (kind(v).includes('desert')) { strip++; expect(isl).not.toBe(main[0]); }
+      }
+    }
+    expect(desertOnly).toBeGreaterThan(0);
+    expect(strip).toBeGreaterThan(0);
   });
   it('New World: random archipelagos follow the New World rules', () => {
     for (let seed = 1; seed <= 25; seed++) {

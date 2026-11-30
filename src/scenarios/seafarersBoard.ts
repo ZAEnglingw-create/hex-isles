@@ -22,6 +22,10 @@ export function buildSeafarersBoard(map: SeafarersMap): Board {
     robberStart: map.robber,
   });
   const idAt = (c: [number, number]) => board.hexes.findIndex((h) => h.q === c[0] && h.r === c[1]);
+  // regions come from the map's labels (e.g. the strip beyond a desert is its own region even
+  // though it touches the main island by land)
+  const labels = [...new Set(map.land.map((h) => h.island))];
+  for (const h of map.land) board.hexes[idAt(h.at)].island = labels.indexOf(h.island);
   const mainIslands = new Set(map.land.filter((h) => h.island === 'main').map((h) => board.hexes[idAt(h.at)].island));
   board.seafarers = {
     islandBonusVP: map.islandBonusVP,
