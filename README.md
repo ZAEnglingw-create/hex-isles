@@ -78,8 +78,19 @@ number placement, harbors in *official positions* or *anywhere on the coast*, an
 * **Hard:** no randomness, blocks spots opponents are racing for, targets the leader (including
   likely hidden VP cards) with the robber, and is a tougher trader.
 
-Four personalities change what each bot values: Balanced, Builder (cities, ore/grain),
-Explorer (roads, settlements, brick/lumber) and Merchant (harbors and trading).
+Each computer player also has three **skill settings** on the start screen, each *Basic*,
+*Medium* or *Aggressive*:
+
+| Skill | What it changes |
+|---|---|
+| Expansion | How much it wants settlements, roads and ships. Aggressive also races you for the spots you want and plans its starting spots ahead; Basic picks spots carelessly |
+| Trading | How many offers it makes, how good a deal it insists on, how much it values harbors. Basic hardly proposes trades and gives cards away cheaply |
+| Building | How much it wants cities and development cards, and how carefully it chooses them |
+
+The side panel shows them as `Exp▲ Trd● Bld▼` (▲ Aggressive, ● Medium, ▼ Basic); hover for the words.
+Measured over 300 bot games per skill (Medium level, classic map): a bot with that one skill on
+Basic wins 20–30% where a Medium one wins 35–43%. All-Basic wins 15%. Aggressive plays
+that part of the game harder and more precisely, but is about as strong as Medium overall.
 
 The bots only use information a human in their seat would have. Opponent hands are estimated
 from public events (card counting); they never look at your hand.

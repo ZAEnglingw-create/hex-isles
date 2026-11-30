@@ -96,6 +96,13 @@ export interface DevCard {
 
 export type AILevel = 'easy' | 'medium' | 'hard';
 export type Personality = 'balanced' | 'builder' | 'explorer' | 'merchant';
+/** How strongly a computer player pursues one part of the game. */
+export type SkillTier = 'basic' | 'medium' | 'aggressive';
+export interface BotSkills {
+  expansion: SkillTier; // settlements, roads, ships, racing for spots
+  trading: SkillTier; // offers, hard bargains, harbors
+  building: SkillTier; // cities and development cards
+}
 
 export interface PlayerConfig {
   name: string;
@@ -103,7 +110,8 @@ export interface PlayerConfig {
   avatar?: string; // comic character id (UI only)
   isAI: boolean;
   level?: AILevel;
-  personality?: Personality;
+  personality?: Personality; // older saves; replaced by skills
+  skills?: BotSkills;
 }
 
 export interface Player extends PlayerConfig {

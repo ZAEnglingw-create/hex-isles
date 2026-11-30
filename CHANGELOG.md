@@ -1,6 +1,12 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Unreleased (next: Ver11)
+- **Computer player skills:** each computer player now has three settings on the start screen, *Expansion*, *Trading* and *Building*, each Basic, Medium or Aggressive. They replace the four personalities; older saves convert automatically. Basic plays that part of the game weakly, Aggressive pushes it hard. The panel shows them as `Exp▲ Trd● Bld▼`.
+- **Dice:** they land almost face-on with a small tilt, so only a thin edge of the top and one side shows; the edges are plain shading, not extra pips.
+- **Tiles:** the tile pictures are faded 15% so the number discs stand out.
+- **Bigger tiles:** the board starts zoomed in by up to 15%, cropping only open sea at the rim (all land and harbors stay in view). Scroll out to see the whole board.
+
 ## Ver10 — Through the Desert
 - **New Seafarers scenario: *Through the Desert*** (3 or 4 players, 14 VP), the official maps:
   - A band of three deserts splits the big island. Everyone starts on the main part.

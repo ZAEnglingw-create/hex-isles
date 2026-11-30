@@ -33,6 +33,8 @@ import {
   type Board,
   type GameState,
   type Personality,
+  type BotSkills,
+  type SkillTier,
   type Resource,
   type ResourceCounts,
 } from '../engine/types';
@@ -59,6 +61,9 @@ interface Profile {
   tradeMargin: number; // value it needs to gain to accept a trade
   maxOffers: number;
   blocking: boolean; // values spots opponents want
+  /** Random jitter per part of the game: Basic skills play that part sloppily, Aggressive precisely. */
+  noiseBy?: { expansion: number; building: number };
+  lookAhead?: boolean; // setup foresight for the first settlement
 }
 
 const PROFILES: Record<AILevel, Profile> = {
@@ -77,12 +82,49 @@ interface Style {
   harbor: number;
 }
 
-const STYLES: Record<Personality, Style> = {
-  balanced: { res: { brick: 1, lumber: 1, wool: 0.9, grain: 1.05, ore: 1 }, city: 1, settlement: 1, dev: 1, road: 1, harbor: 1 },
-  builder: { res: { brick: 0.85, lumber: 0.85, wool: 0.95, grain: 1.2, ore: 1.25 }, city: 1.3, settlement: 0.9, dev: 1.3, road: 0.8, harbor: 1 },
-  explorer: { res: { brick: 1.25, lumber: 1.25, wool: 0.95, grain: 1, ore: 0.8 }, city: 0.85, settlement: 1.25, dev: 0.8, road: 1.4, harbor: 1 },
-  merchant: { res: { brick: 1, lumber: 1, wool: 1, grain: 1, ore: 1 }, city: 1, settlement: 1, dev: 1, road: 1, harbor: 2.2 },
+
+/** The three skill settings of each personality (older saves and the simulator use these). */
+export const PERSONALITY_SKILLS: Record<Personality, BotSkills> = {
+  balanced: { expansion: 'medium', trading: 'medium', building: 'medium' },
+  builder: { expansion: 'basic', trading: 'medium', building: 'aggressive' },
+  explorer: { expansion: 'aggressive', trading: 'medium', building: 'basic' },
+  merchant: { expansion: 'medium', trading: 'aggressive', building: 'medium' },
 };
+
+export function skillsOf(p: { skills?: BotSkills; personality?: Personality }): BotSkills {
+  return p.skills ?? PERSONALITY_SKILLS[p.personality ?? 'balanced'];
+}
+
+const T3 = (t: SkillTier, basic: number, medium: number, aggressive: number) => (t === 'basic' ? basic : t === 'aggressive' ? aggressive : medium);
+
+/** Level (Easy/Medium/Hard: overall cleverness) plus the three skills give the bot's weights. */
+function profileAndStyle(level: AILevel, sk: BotSkills): { prof: Profile; style: Style } {
+  const base = PROFILES[level];
+  const prof: Profile = {
+    ...base,
+    // Aggressive expansion races opponents for the spots they want
+    blocking: base.blocking || sk.expansion === 'aggressive',
+    // Trading: how many offers per turn and how good a deal it insists on
+    maxOffers: Math.max(0, base.maxOffers + T3(sk.trading, -2, 0, 2)),
+    tradeMargin: base.tradeMargin + T3(sk.trading, -0.2, 0, 0.03),
+    noiseBy: {
+      expansion: T3(sk.expansion, base.noise + 0.3, base.noise, base.noise * 0.4),
+      building: T3(sk.building, base.noise + 0.3, base.noise, base.noise * 0.4),
+    },
+    lookAhead: sk.expansion === 'aggressive' || (sk.expansion === 'medium' && level !== 'easy'),
+  };
+  const ex = T3(sk.expansion, 0.9, 1, 1.15);
+  const bu = T3(sk.building, 0.9, 1, 1.15);
+  const style: Style = {
+    res: { brick: ex, lumber: ex, wool: 0.9, grain: 1.05 * bu, ore: bu },
+    settlement: T3(sk.expansion, 0.8, 1, 1.08),
+    road: T3(sk.expansion, 0.75, 1, 1),
+    city: T3(sk.building, 0.8, 1, 1.3),
+    dev: T3(sk.building, 0.8, 1, 1.3),
+    harbor: T3(sk.trading, 0.7, 1, 1.8),
+  };
+  return { prof, style };
+}
 
 interface Ctx {
   board: Board;
@@ -99,8 +141,7 @@ interface Ctx {
 
 function makeCtx(board: Board, state: GameState, pid: number, rng: Rng): Ctx {
   const p = state.players[pid];
-  const prof = PROFILES[p.level ?? 'medium'];
-  const style = STYLES[p.personality ?? 'balanced'];
+  const { prof, style } = profileAndStyle(p.level ?? 'medium', skillsOf(p));
   const boardPips = emptyCounts();
   for (const h of board.hexes) {
     const r = TERRAIN_RESOURCE[h.terrain];
@@ -130,7 +171,11 @@ export function incomeOf(board: Board, state: GameState, pid: number): ResourceC
   return inc;
 }
 
-const jitter = (c: Ctx) => (c.prof.noise ? 1 + (c.rng.next() * 2 - 1) * c.prof.noise : 1);
+const jitter = (c: Ctx, part?: 'expansion' | 'building') => {
+  const n = part ? c.prof.noiseBy?.[part] ?? c.prof.noise : c.prof.noise;
+  return n ? 1 + (c.rng.next() * 2 - 1) * n : 1;
+};
+const GOAL_PART: Record<string, 'expansion' | 'building'> = { settlement: 'expansion', road: 'expansion', city: 'building', dev: 'building' };
 
 /** How much this bot wants one more card of each resource right now. */
 function resourceValues(c: Ctx, need?: Partial<ResourceCounts>): ResourceCounts {
@@ -409,7 +454,7 @@ function buildGoals(c: Ctx): Goal[] {
   }
   for (const g of goals) {
     const t = turnsToAfford(c, g.cost);
-    g.utility = (g.value / (1 + t * 0.8)) * jitter(c);
+    g.utility = (g.value / (1 + t * 0.8)) * jitter(c, GOAL_PART[g.kind]);
   }
   goals.sort((a, b) => b.utility - a.utility);
   return goals;
@@ -467,11 +512,11 @@ function rankSetupSettlements(c: Ctx): number[] {
     for (const n of board.vertices[v].neighbors) for (const m of board.vertices[n].neighbors) if (m !== v && distanceOk(board, state, m)) room++;
     score += Math.min(room, 4) * 0.03;
     score += seaSetupAdjust(c, v);
-    score *= jitter(c);
+    score *= jitter(c, 'expansion');
     ranked.push([v, score]);
   }
   ranked.sort((a, b) => b[1] - a[1]);
-  if (first && c.prof !== PROFILES.easy) return lookAheadFirstPick(c, ranked);
+  if (first && c.prof.lookAhead) return lookAheadFirstPick(c, ranked);
   return ranked.map((x) => x[0]);
 }
 
@@ -571,7 +616,7 @@ function setupShip(c: Ctx, roadScore: number): number | null {
       }
       frontier = next;
     }
-    score *= 0.85 * jitter(c); // roads are cheaper early (brick is plentiful at the start)
+    score *= 0.85 * jitter(c, 'expansion'); // roads are cheaper early (brick is plentiful at the start)
     if (score > bestScore) {
       bestScore = score;
       best = e;
@@ -599,7 +644,7 @@ function setupRoad(c: Ctx): number {
   let bestScore = -Infinity;
   for (const e of options) {
     let score = setupRoadScore(c, e);
-    score *= jitter(c);
+    score *= jitter(c, 'expansion');
     if (score > bestScore) {
       bestScore = score;
       best = e;

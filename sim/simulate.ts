@@ -3,7 +3,7 @@
 import { runBotGame } from '../src/ai/runner';
 import { generateMap, type NumberMode } from '../src/scenarios/generator';
 import { getScenario } from '../src/scenarios/scenarios';
-import type { AILevel, Personality, PlayerConfig } from '../src/engine/types';
+import type { AILevel, Personality, PlayerConfig, SkillTier } from '../src/engine/types';
 
 const scenario = process.argv[2] ?? 'classic';
 const games = Number(process.argv[3] ?? 200);
@@ -22,8 +22,13 @@ for (let g = offset; g < offset + games; g++) {
   // rotate who sits where so first-player advantage is averaged out
   const rot = seats.map((_, i) => seats[(i + g) % seats.length]);
   const configs: PlayerConfig[] = rot.map((s, i) => {
-    const [level, personality] = s.split(':') as [AILevel, Personality?];
-    return { name: `${s}#${i}`, color: 'x', isAI: true, level, personality: personality ?? 'balanced' };
+    const [level, style] = s.split(':') as [AILevel, string?];
+    // style: a personality name, or three letters b/m/a for expansion, trading, building (e.g. aab)
+    if (style && /^[bma]{3}$/.test(style)) {
+      const t = (ch: string) => (ch === 'b' ? 'basic' : ch === 'a' ? 'aggressive' : 'medium') as SkillTier;
+      return { name: `${s}#${i}`, color: 'x', isAI: true, level, skills: { expansion: t(style[0]), trading: t(style[1]), building: t(style[2]) } };
+    }
+    return { name: `${s}#${i}`, color: 'x', isAI: true, level, personality: (style as Personality) ?? 'balanced' };
   });
   const pc = process.env.PIECES?.split(',').map(Number);
   const r = runBotGame(board, configs, 5000 + g, 400, pc ? { pieces: { roads: pc[0], settlements: pc[1], cities: pc[2] } } : {});

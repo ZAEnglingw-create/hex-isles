@@ -440,3 +440,26 @@ describe('Seafarers map transcription', () => {
     }
   });
 });
+
+import { PERSONALITY_SKILLS, skillsOf } from '../src/ai/bot';
+import { runBotGame as runSkillGame } from '../src/ai/runner';
+import { generateMap as genSkillMap } from '../src/scenarios/generator';
+import { getScenario as scenarioFor } from '../src/scenarios/scenarios';
+
+describe('computer player skills', () => {
+  it('older saves with a personality map onto the three skill settings', () => {
+    expect(skillsOf({ personality: 'merchant' })).toEqual(PERSONALITY_SKILLS.merchant);
+    expect(skillsOf({})).toEqual({ expansion: 'medium', trading: 'medium', building: 'medium' });
+    expect(skillsOf({ personality: 'builder', skills: { expansion: 'aggressive', trading: 'basic', building: 'basic' } }).expansion).toBe('aggressive');
+  });
+  it('bots with every kind of skill setting finish games without rule errors', () => {
+    const { board } = genSkillMap(scenarioFor('classic'), 77);
+    const r = runSkillGame(board, [
+      { name: 'a', color: 'x', isAI: true, level: 'hard', skills: { expansion: 'aggressive', trading: 'aggressive', building: 'aggressive' } },
+      { name: 'b', color: 'x', isAI: true, level: 'easy', skills: { expansion: 'basic', trading: 'basic', building: 'basic' } },
+      { name: 'c', color: 'x', isAI: true, level: 'medium', skills: { expansion: 'basic', trading: 'aggressive', building: 'medium' } },
+    ], 31);
+    expect(r.errors).toEqual([]);
+    expect(r.winner).not.toBeNull();
+  });
+});

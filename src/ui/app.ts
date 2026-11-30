@@ -1,5 +1,5 @@
 // Main application: start screen, game loop (human + computer players), panels and dialogs.
-import { botAcceptsTrade, botChooseGold, botCounterOffer, botDiscard, botMove, newMemory, type BotMemory } from '../ai/bot';
+import { botAcceptsTrade, botChooseGold, botCounterOffer, botDiscard, botMove, newMemory, PERSONALITY_SKILLS, skillsOf, type BotMemory } from '../ai/bot';
 import {
   applyAction,
   canAfford,
@@ -34,6 +34,8 @@ import {
   type GameEvent,
   type GameState,
   type Personality,
+  type BotSkills,
+  type SkillTier,
   type PlayerConfig,
   type Resource,
   type ResourceCounts,
@@ -70,7 +72,7 @@ interface Setup {
   name: string;
   color: string; // legacy, unused
   avatar: string; // your comic character
-  opponents: { level: AILevel; personality: Personality }[];
+  opponents: { level: AILevel; skills: BotSkills; personality?: Personality }[];
   speed: Speed;
   vpTarget: number | null; // null = scenario default
   extended: boolean; // extra pieces for long games
@@ -82,6 +84,24 @@ const EXTENDED_PIECES = { roads: 20, settlements: 7, cities: 6 };
 /** Highest target that still finished reliably in simulation (>= 99% of games). */
 const maxVP = (extended: boolean) => (extended ? 18 : 15);
 /** Measured average rounds at each scenario's default target (bot simulations), by player count. */
+/** Start-screen skill settings for each computer player. */
+const SKILL_PARTS: [keyof BotSkills, string, string][] = [
+  ['expansion', 'Expansion', 'Settlements, roads and ships; Aggressive also races you for building spots'],
+  ['trading', 'Trading', 'Trade offers, hard bargains and harbors; Basic gives cards away cheaply'],
+  ['building', 'Building', 'Cities and development cards'],
+];
+const SKILL_TIERS: [SkillTier, string][] = [
+  ['basic', 'Basic'],
+  ['medium', 'Medium'],
+  ['aggressive', 'Aggressive'],
+];
+/** Compact panel label, e.g. "Exp▲ Trd● Bld▼" (▲ Aggressive, ● Medium, ▼ Basic). */
+function skillTag(sk: BotSkills): string {
+  const mark = (t: SkillTier) => (t === 'aggressive' ? '▲' : t === 'basic' ? '▼' : '●');
+  const full = SKILL_PARTS.map(([k, label]) => `${label}: ${SKILL_TIERS.find(([t]) => t === sk[k])![1]}`).join(', ');
+  return `<span class="skilltag" title="${full}">Exp${mark(sk.expansion)} Trd${mark(sk.trading)} Bld${mark(sk.building)}</span>`;
+}
+
 const BASE_ROUNDS: Record<string, Record<number, number>> = {
   classic: { 2: 29.7, 3: 20.3, 4: 16.4 },
   balanced: { 2: 29.7, 3: 19.7, 4: 16.4 },
@@ -216,8 +236,8 @@ export class App {
       color: PLAYER_COLORS[0].value,
       avatar: 'ada',
       opponents: [
-        { level: 'medium', personality: 'builder' },
-        { level: 'medium', personality: 'explorer' },
+        { level: 'medium', skills: { ...PERSONALITY_SKILLS.builder } },
+        { level: 'medium', skills: { ...PERSONALITY_SKILLS.explorer } },
       ],
       speed: 60,
       vpTarget: null,
@@ -228,6 +248,8 @@ export class App {
     try {
       this.setup = saved ? { ...defaults, ...JSON.parse(saved), seed: randomSeed() } : defaults;
       if (typeof this.setup.speed !== 'number') this.setup.speed = LEGACY_SPEED[this.setup.speed as unknown as string] ?? 60;
+      // older saved setups chose a personality: turn it into the three skill settings
+      for (const o of this.setup.opponents) o.skills ??= { ...skillsOf(o) };
     } catch {
       this.setup = defaults;
     }
@@ -308,7 +330,7 @@ export class App {
       const max = sc.maxPlayers - 1;
       const min = Math.max(1, sc.minPlayers - 1);
       while (s.opponents.length > max) s.opponents.pop();
-      while (s.opponents.length < min) s.opponents.push({ level: 'medium', personality: 'balanced' });
+      while (s.opponents.length < min) s.opponents.push({ level: 'medium', skills: { ...PERSONALITY_SKILLS.balanced } });
       refreshSeg('oppcount', String(s.opponents.length));
       el.querySelectorAll('#oppcount button').forEach((b) => {
         const n = Number((b as HTMLElement).dataset.v);
@@ -318,7 +340,7 @@ export class App {
         .map(
           (o, i) => `<div class="opp">${avatarSvg(this.botChar(i).id, 34)}<b>${this.botChar(i).name}</b>
           <select data-i="${i}" data-k="level">${(['easy', 'medium', 'hard'] as AILevel[]).map((l) => `<option ${o.level === l ? 'selected' : ''} value="${l}">${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}</select>
-          <select data-i="${i}" data-k="personality">${(['balanced', 'builder', 'explorer', 'merchant'] as Personality[]).map((p) => `<option ${o.personality === p ? 'selected' : ''} value="${p}">${p[0].toUpperCase() + p.slice(1)}</option>`).join('')}</select></div>`,
+          <div class="skills">${SKILL_PARTS.map(([k, label, tip]) => `<label class="skill" title="${tip}"><span>${label}</span><select data-i="${i}" data-k="${k}">${SKILL_TIERS.map(([t, name]) => `<option ${o.skills[k] === t ? 'selected' : ''} value="${t}">${name}</option>`).join('')}</select></label>`).join('')}</div></div>`,
         )
         .join('');
     };
@@ -407,7 +429,7 @@ export class App {
     el.querySelectorAll('#oppcount button').forEach((b) =>
       b.addEventListener('click', () => {
         const n = Number((b as HTMLElement).dataset.v);
-        while (s.opponents.length < n) s.opponents.push({ level: 'medium', personality: (['balanced', 'merchant', 'explorer'] as Personality[])[s.opponents.length % 3] });
+        while (s.opponents.length < n) s.opponents.push({ level: 'medium', skills: { ...PERSONALITY_SKILLS[(['balanced', 'merchant', 'explorer'] as Personality[])[s.opponents.length % 3]] } });
         while (s.opponents.length > n) s.opponents.pop();
         renderOpps();
         renderVP();
@@ -418,7 +440,7 @@ export class App {
       const t = e.target as HTMLSelectElement;
       const o = s.opponents[Number(t.dataset.i)];
       if (t.dataset.k === 'level') o.level = t.value as AILevel;
-      else o.personality = t.value as Personality;
+      else o.skills[t.dataset.k as keyof BotSkills] = t.value as SkillTier;
     });
     el.querySelectorAll('.char').forEach((b) =>
       b.addEventListener('click', () => {
@@ -568,7 +590,7 @@ export class App {
     this.report = gen.report;
     const configs: PlayerConfig[] = [
       { name: s.name, color: getCharacter(s.avatar).color, avatar: getCharacter(s.avatar).id, isAI: false },
-      ...s.opponents.map((o, i) => ({ name: this.botChar(i).name, color: this.botChar(i).color, avatar: this.botChar(i).id, isAI: true, level: o.level, personality: o.personality })),
+      ...s.opponents.map((o, i) => ({ name: this.botChar(i).name, color: this.botChar(i).color, avatar: this.botChar(i).id, isAI: true, level: o.level, skills: { ...o.skills } })),
     ];
     this.human = 0;
     this.gameGen++;
@@ -898,7 +920,7 @@ export class App {
         const vp = publicVP(st, p.id);
         const hidden = isMe ? hiddenVP(st, p.id) : 0;
         const active = st.current === p.id && st.phase !== 'gameOver';
-        const role = p.isAI ? `${cap(p.level ?? 'medium')} · ${cap(p.personality ?? 'balanced')}` : 'You';
+        const role = p.isAI ? `${cap(p.level ?? 'medium')} · ${skillTag(skillsOf(p))}` : 'You';
         const badges = [
           st.longestRoadOwner === p.id ? `<span class="badge">Longest Road</span>` : '',
           st.largestArmyOwner === p.id ? `<span class="badge">Largest Army</span>` : '',
