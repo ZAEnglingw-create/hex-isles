@@ -1,9 +1,8 @@
 # Hex Isles
 
 A single-player island trading and building game for the PC, played against 1–3 computer
-opponents. It uses the base-game mechanics of the well-known hex-island trading game, with
-original artwork and an original name. Seafarers-style scenarios (ships, gold fields,
-pirate) are the next milestone.
+opponents. It uses the base-game and Seafarers mechanics of the well-known hex-island trading
+game, with original artwork and an original name.
 
 ## Playing
 
@@ -31,6 +30,8 @@ npm run build    # writes releases/HexIsles.VerN.html (N = gameVersion in packag
 | 3D view | **3D view** button tilts the board |
 | Save | **Save** button or `Ctrl+S`: save to a `.hexsave` file or a browser slot |
 | Load | **Load game…** on the start screen |
+| Ships (Seafarers) | **Ship** button to build, **Move ship** to move one per turn; the **Road / Ship** switch picks which piece your starting road or Road Building places |
+| Robber or pirate | On a 7 or Knight: yellow land hex = robber, blue sea hex = pirate |
 | Zoom | Mouse wheel over the board; drag to move; **Reset view** |
 | Statistics | **Stats** button: this game (dice, robber) and *My record* |
 | Stats folder | **Link a stats folder…** on the start screen: your record is saved in `<folder>\.hexisles\stats.json` |
@@ -57,6 +58,9 @@ players get the other characters.
 | Balanced Isle | 2–4 | 10 | Same tiles, arranged by an optimiser for fairness |
 | Grand Isle | 3–4 | 11 | Original 24-hex design for 4 players |
 | Claude's Isle | 3–4 | 10 | Designed and playtested by AI (see docs/claudes-isle.md) |
+| ⚓ Heading for New Shores | 3–4 | 14 | Seafarers: official maps; sail to small islands (+2 VP each) |
+| ⚓ The Four Islands | 3–4 | 13 | Seafarers: official maps; four islands, +2 VP per new island |
+| ⚓ New World | 3–4 | 12 | Seafarers: random archipelago every game |
 | Duel Isle | 2 | 9 | Original 16-hex design for one-on-one games |
 
 Every random map can use *Official spiral*, *Random* (no adjacent 6/8) or *Balanced (calculated)*

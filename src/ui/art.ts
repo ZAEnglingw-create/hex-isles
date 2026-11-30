@@ -686,3 +686,35 @@ export function devIcon(type: string): string {
       return '';
   }
 }
+
+// ---------- Seafarers pieces ----------
+/** A player's ship: coloured hull, white sail, outlined like the other pieces. */
+export function shipShape(color: string): string {
+  const dark = shade(color, -0.45);
+  return `<g>
+    <ellipse cx="0.02" cy="0.13" rx="0.24" ry="0.05" fill="#0b2a47" opacity="0.45"/>
+    <g filter="url(#f-halo)">
+      <path d="M-0.24,0.02 L0.24,0.02 Q0.2,0.13 0.12,0.14 L-0.13,0.14 Q-0.21,0.12 -0.24,0.02 Z" fill="${color}" stroke="${dark}" stroke-width="0.018" stroke-linejoin="round"/>
+      <path d="M-0.22,0.05 L0.22,0.05" stroke="${shade(color, 0.35)}" stroke-width="0.015"/>
+      <rect x="-0.012" y="-0.24" width="0.024" height="0.27" fill="#5a3a1c"/>
+      <path d="M0.012,-0.23 Q0.15,-0.12 0.012,-0.01 Z" fill="#f7f3e8" stroke="#8a8170" stroke-width="0.012"/>
+      <path d="M-0.012,-0.2 Q-0.12,-0.1 -0.012,-0.02 Z" fill="#ece6d6" stroke="#8a8170" stroke-width="0.012"/>
+      <path d="M-0.012,-0.24 L0.09,-0.27 L-0.012,-0.3 Z" fill="${color}"/>
+    </g>
+  </g>`;
+}
+
+/** The pirate ship: black hull and sails, skull flag. */
+export function pirateShape(): string {
+  return `<g>
+    <ellipse cx="0.02" cy="0.2" rx="0.36" ry="0.07" fill="#04182b" opacity="0.5"/>
+    <path d="M-0.36,0.04 L0.36,0.04 Q0.3,0.2 0.18,0.21 L-0.2,0.21 Q-0.32,0.18 -0.36,0.04 Z" fill="#2a2228" stroke="#0d0a0f" stroke-width="0.025" stroke-linejoin="round"/>
+    <path d="M-0.3,0.09 L0.3,0.09" stroke="#7a2a2a" stroke-width="0.03"/>
+    <circle cx="-0.15" cy="0.135" r="0.022" fill="#0d0a0f"/><circle cx="0" cy="0.135" r="0.022" fill="#0d0a0f"/><circle cx="0.15" cy="0.135" r="0.022" fill="#0d0a0f"/>
+    <rect x="-0.016" y="-0.36" width="0.032" height="0.4" fill="#3a2614"/>
+    <path d="M0.016,-0.33 Q0.21,-0.18 0.016,-0.02 Z" fill="#3b3540" stroke="#151217" stroke-width="0.015"/>
+    <path d="M-0.016,-0.3 Q-0.18,-0.16 -0.016,-0.03 Z" fill="#332d38" stroke="#151217" stroke-width="0.015"/>
+    <path d="M-0.016,-0.36 L-0.2,-0.4 L-0.2,-0.29 L-0.016,-0.3 Z" fill="#111"/>
+    <circle cx="-0.11" cy="-0.355" r="0.025" fill="#f2f2f2"/><path d="M-0.15,-0.31 L-0.07,-0.33 M-0.15,-0.33 L-0.07,-0.31" stroke="#f2f2f2" stroke-width="0.012"/>
+  </g>`;
+}

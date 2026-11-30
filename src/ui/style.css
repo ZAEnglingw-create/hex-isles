@@ -320,3 +320,18 @@ kbd { font-size: 10px; opacity: .6; border: 1px solid currentColor; border-radiu
 .board-svg.panning { cursor: grabbing; }
 .zoom-ctl { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px; zoom: var(--ui, 1); }
 .zoom-hint { opacity: .7; }
+
+/* ---------- scenario groups ---------- */
+.scn-group { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 6px 0 -2px; }
+.scn-group.sea { color: #7cc7f2; margin-top: 10px; }
+.badge.sea { background: #12364f; color: #7cd3ff; border-color: #2f6f99; }
+
+/* ---------- action bar: fit the extra Seafarers buttons ---------- */
+.actions { flex-wrap: wrap; row-gap: 5px; }
+.act { padding: 6px 10px; white-space: nowrap; }
+
+/* never let a long status line widen the screen */
+.game { width: 100vw; grid-template-columns: minmax(0, 1fr); }
+.topbar { min-width: 0; overflow: hidden; }
+.topbar .title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status { flex: 1 1 0; justify-content: safe center; }

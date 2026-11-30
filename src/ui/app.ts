@@ -1,5 +1,5 @@
 // Main application: start screen, game loop (human + computer players), panels and dialogs.
-import { botAcceptsTrade, botCounterOffer, botDiscard, botMove, newMemory, type BotMemory } from '../ai/bot';
+import { botAcceptsTrade, botChooseGold, botCounterOffer, botDiscard, botMove, newMemory, type BotMemory } from '../ai/bot';
 import {
   applyAction,
   canAfford,
@@ -12,6 +12,11 @@ import {
   legalSettlements,
   legalSetupRoads,
   legalSetupSettlements,
+  legalSetupShips,
+  legalShips,
+  legalPirateHexes,
+  movableShips,
+  shipMoveTargets,
   playableDevCards,
   publicVP,
   totalVP,
@@ -34,7 +39,7 @@ import {
   type ResourceCounts,
 } from '../engine/types';
 import { generateMap, type BalanceReport, type DesertMode, type HarborMode, type NumberMode } from '../scenarios/generator';
-import { SCENARIOS, getScenario } from '../scenarios/scenarios';
+import { SCENARIOS, SEAFARERS_SCENARIOS, getScenario } from '../scenarios/scenarios';
 import { DEV_HELP, DEV_LABEL, devIcon, RESOURCE_COLORS, RESOURCE_LABEL, resourceIconSvg } from './art';
 import { BoardView } from './boardView';
 import { CHARACTERS, avatarSvg, getCharacter, type Mood } from './avatars';
@@ -84,6 +89,9 @@ const BASE_ROUNDS: Record<string, Record<number, number>> = {
   grand: { 3: 20.5, 4: 15.4 },
   large: { 3: 21, 4: 15.9 },
   claude: { 2: 29, 3: 20.5, 4: 16 },
+  'sf-new-shores': { 3: 26.5, 4: 20.4 },
+  'sf-four-islands': { 3: 21.2, 4: 18 },
+  'sf-new-world': { 3: 25.7, 4: 19.5 },
   duel: { 2: 25.4 },
 };
 function estimateRounds(scenarioId: string, players: number, vp: number, def: number): number {
@@ -111,6 +119,7 @@ function readSlots(): SaveGame[] {
   }
 }
 
+const SEA_HL = '#7cd3ff'; // highlight colour for ships and the pirate
 const SAVE_KEY = 'hex-isles-save-v1';
 const SETUP_KEY = 'hex-isles-setup-v1';
 
@@ -149,6 +158,11 @@ const ICON = {
   road: `<svg viewBox="-1 -1 2 2" width="16" height="16"><rect x="-0.9" y="-0.2" width="1.8" height="0.4" rx="0.15" fill="#c49a5a" transform="rotate(-25)"/></svg>`,
 };
 
+function scenarioCard(sc: ReturnType<typeof getScenario>): string {
+  return `<label class="scenario"><input type="radio" name="scn" value="${sc.id}">
+    <b>${esc(sc.name)}</b> <span class="muted">${sc.minPlayers === sc.maxPlayers ? sc.minPlayers : `${sc.minPlayers}–${sc.maxPlayers}`} players · ${sc.vpToWin} VP</span><br><span class="muted small">${esc(sc.description)}</span></label>`;
+}
+
 // ------------------------------------------------------------------------------------------------
 export class App {
   private root: HTMLElement;
@@ -159,7 +173,9 @@ export class App {
   private mems: BotMemory[] = [];
   private view!: BoardView;
   private human = 0;
-  private mode: 'none' | 'road' | 'settlement' | 'city' = 'none';
+  private mode: 'none' | 'road' | 'settlement' | 'city' | 'ship' | 'moveFrom' | 'moveTo' = 'none';
+  private moveFrom: number | null = null; // ship chosen to move
+  private placeAsShip = false; // Road/Ship switch during setup and Road Building
   private aiTimer: number | null = null;
   private busy = false; // waiting for a dialog answer
   private modalOpen = false;
@@ -229,11 +245,11 @@ export class App {
         <div class="start-grid">
           <section>
             <h2>Scenario</h2>
-            <div class="scenarios">${SCENARIOS.map(
-              (sc) => `<label class="scenario ${sc.id === s.scenarioId ? 'sel' : ''}"><input type="radio" name="scn" value="${sc.id}" ${sc.id === s.scenarioId ? 'checked' : ''}>
-                <b>${esc(sc.name)}</b> <span class="muted">${sc.minPlayers === sc.maxPlayers ? sc.minPlayers : `${sc.minPlayers}–${sc.maxPlayers}`} players · ${sc.vpToWin} VP</span><br><span class="muted small">${esc(sc.description)}</span></label>`,
-            ).join('')}
-              <div class="scenario disabled"><b>Seafarers scenarios</b> <span class="muted">coming in the next build</span></div>
+            <div class="scenarios">
+              <div class="scn-group">Base game</div>
+              ${SCENARIOS.map(scenarioCard).join('')}
+              <div class="scn-group sea">⚓ Seafarers</div>
+              ${SEAFARERS_SCENARIOS.map(scenarioCard).join('')}
             </div>
             <div id="layoutopts">
             <h2>Number placement</h2>
@@ -245,7 +261,7 @@ export class App {
             <h2>Desert</h2>
             <div class="seg" id="des"><button data-v="random">Random</button><button data-v="center">In the centre</button></div>
             </div>
-            <div id="fixednote" class="muted small" hidden>This is the official fixed map: tiles, numbers and harbors are always in the printed positions.</div>
+            <div id="fixednote" class="muted small" hidden></div>
             <h2>Points to win</h2>
             <div class="vp-row"><input type="range" id="vp" min="6" max="15" step="1"><b id="vpval"></b><span class="muted small" id="vpest"></span></div>
             <label class="check"><input type="checkbox" id="ext" ${s.extended ? 'checked' : ''}> Extended pieces (7 settlements, 6 cities, 20 roads) for long games, up to 18 points</label>
@@ -280,6 +296,11 @@ export class App {
     </div>`);
     this.root.appendChild(el);
 
+    // mark the chosen scenario (fall back to Classic if a saved choice no longer exists)
+    const chosen = el.querySelector<HTMLInputElement>(`input[name=scn][value="${s.scenarioId}"]`) ?? el.querySelector<HTMLInputElement>('input[name=scn][value="classic"]')!;
+    s.scenarioId = chosen.value;
+    chosen.checked = true;
+    chosen.closest('.scenario')!.classList.add('sel');
     const refreshSeg = (id: string, v: string) => el.querySelectorAll(`#${id} button`).forEach((b) => b.classList.toggle('sel', (b as HTMLElement).dataset.v === v));
     const renderOpps = () => {
       const sc = getScenario(s.scenarioId);
@@ -302,13 +323,13 @@ export class App {
     };
     const renderPreview = () => {
       const sc = getScenario(s.scenarioId);
-      const { board, report } = generateMap(sc, s.seed, s.mode, { harbors: s.harbors, desert: s.desert });
+      const { board, report } = generateMap(sc, s.seed, s.mode, { harbors: s.harbors, desert: s.desert, players: s.opponents.length + 1 });
       this.board = board;
       this.report = report;
       const pv = new BoardView($('#preview', el), board);
       pv.setColors([]);
       const res = report.resourcePips;
-      $('#stats', el).innerHTML = `<div>Fairness score <b>${report.score.toFixed(1)}</b> <span class="muted">(lower is fairer)</span></div>
+      $('#stats', el).innerHTML = (sc.seafarers ? `<div>${sc.seafarers.random ? 'Random archipelago' : 'Official map'} for <b>${s.opponents.length + 1} players</b>${sc.seafarers.random ? ' · press New map for another' : ''}</div>` : `<div>Fairness score <b>${report.score.toFixed(1)}</b> <span class="muted">(lower is fairer)</span></div>`) + `
         <div>Best spot <b>${report.bestSpot}</b> pips · top-8 spread <b>${report.topSpotSpread}</b></div>
         <div class="muted small">Pips per resource: ${Object.entries(res)
           .map(([t, p]) => `${t} ${p}`)
@@ -323,9 +344,12 @@ export class App {
       vpIn.value = String(v);
       $('#vpval', el).textContent = `${v} VP${v === sc.vpToWin ? ' (standard)' : ''}`;
       $('#vpest', el).textContent = `≈ ${estimateRounds(sc.id, s.opponents.length + 1, v, sc.vpToWin)} rounds`;
-      const fixed = !!sc.fixedLayout;
+      const fixed = !!sc.fixedLayout || !!sc.seafarers;
       ($('#layoutopts', el) as HTMLElement).hidden = fixed;
       ($('#fixednote', el) as HTMLElement).hidden = !fixed;
+      $('#fixednote', el).textContent = sc.seafarers?.random
+        ? 'A new random archipelago is drawn for every game.'
+        : 'This is the official fixed map: tiles, numbers and harbors are always in the printed positions.';
       el.querySelectorAll<HTMLButtonElement>('#harb button').forEach((b) => (b.disabled = !sc.harborSlots && b.dataset.v === 'official'));
     };
     refreshSeg('mode', s.mode);
@@ -386,6 +410,7 @@ export class App {
         while (s.opponents.length > n) s.opponents.pop();
         renderOpps();
         renderVP();
+        if (getScenario(s.scenarioId).seafarers) renderPreview(); // the map depends on the player count
       }),
     );
     $('#opps', el).addEventListener('change', (e) => {
@@ -537,7 +562,7 @@ export class App {
   private startGame(saved: GameState | null, savedBoard?: Board) {
     const s = this.setup;
     const sc = getScenario(s.scenarioId);
-    const gen = generateMap(sc, s.seed, s.mode, { harbors: s.harbors, desert: s.desert });
+    const gen = generateMap(sc, s.seed, s.mode, { harbors: s.harbors, desert: s.desert, players: s.opponents.length + 1 });
     this.board = savedBoard ?? gen.board;
     this.report = gen.report;
     const configs: PlayerConfig[] = [
@@ -704,6 +729,19 @@ export class App {
       $('#status').innerHTML = `<span class="paused-tag">Paused</span> press Resume (or P) to continue`;
       return;
     }
+    if (st.phase === 'gold') {
+      const pending = Object.keys(st.pendingGold ?? {}).map(Number);
+      const ai = pending.filter((p) => st.players[p].isAI);
+      if (ai.length) {
+        this.aiTimer = window.setTimeout(() => {
+          const pid = ai[0];
+          this.dispatch({ type: 'chooseGold', player: pid, cards: botChooseGold(this.board, this.state, pid, this.mems[pid]) }, pid);
+        }, this.delay() * 0.6);
+        return;
+      }
+      if (st.pendingGold?.[this.human] !== undefined) this.openGold();
+      return;
+    }
     if (st.phase === 'discard') {
       const aiPending = Object.keys(st.pendingDiscards)
         .map(Number)
@@ -729,7 +767,11 @@ export class App {
     }
     // human turn
     if (st.phase === 'steal') this.openSteal();
-    if (st.phase !== 'main') this.mode = 'none';
+    if (st.phase !== 'main') {
+      this.mode = 'none';
+      this.moveFrom = null;
+    }
+    if (st.phase !== 'setupRoad' && st.phase !== 'roadBuilding') this.placeAsShip = false;
     this.renderHighlights();
   }
 
@@ -791,7 +833,11 @@ export class App {
         text = mine ? 'Place a settlement on a glowing corner.' : `${cur.name} is placing a settlement…`;
         break;
       case 'setupRoad':
-        text = mine ? 'Place a road next to your new settlement.' : `${cur.name} is placing a road…`;
+        text = mine
+          ? this.placeAsShip
+            ? 'Place a ship next to your new settlement (or switch to Road).'
+            : `Place a road next to your new settlement${legalSetupShips(this.board, st).length ? ' (or switch to Ship)' : ''}.`
+          : `${cur.name} is placing a road…`;
         break;
       case 'roll':
         text = mine ? 'Your turn: roll the dice (or play a Knight first).' : `${cur.name} is about to roll…`;
@@ -800,13 +846,19 @@ export class App {
         text = st.pendingDiscards[this.human] !== undefined ? `A 7! Discard ${st.pendingDiscards[this.human]} cards.` : 'Players are discarding…';
         break;
       case 'robber':
-        text = mine ? 'Move the robber: click a highlighted hex.' : `${cur.name} is moving the robber…`;
+        text = mine
+          ? this.board.seafarers
+            ? 'Move the robber (yellow, on land) or the pirate (blue, at sea).'
+            : 'Move the robber: click a highlighted hex.'
+          : `${cur.name} is moving the ${this.board.seafarers ? 'robber or pirate' : 'robber'}…`;
         break;
       case 'steal':
         text = mine ? 'Choose a player to steal from.' : `${cur.name} is stealing…`;
         break;
       case 'roadBuilding':
-        text = mine ? `Road Building: place ${st.roadBuildingLeft} free road${st.roadBuildingLeft > 1 ? 's' : ''}.` : `${cur.name} is building roads…`;
+        text = mine
+          ? `Road Building: place ${st.roadBuildingLeft} free ${this.board.seafarers ? (this.placeAsShip ? 'ship' : 'road') : 'road'}${st.roadBuildingLeft > 1 ? 's' : ''}${this.board.seafarers ? ' (switch Road/Ship below)' : ''}.`
+          : `${cur.name} is building roads…`;
         break;
       case 'main':
         text = mine
@@ -816,8 +868,17 @@ export class App {
               ? 'Click a highlighted corner to build a settlement.'
               : this.mode === 'city'
                 ? 'Click one of your settlements to upgrade it.'
-                : 'Trade, build or play a card, then end your turn.'
+                : this.mode === 'ship'
+                  ? 'Click a highlighted sea edge to build a ship. (Esc to cancel)'
+                  : this.mode === 'moveFrom'
+                    ? 'Click the ship you want to move (only ships with an open end).'
+                    : this.mode === 'moveTo'
+                      ? 'Click where the ship should go. (Esc to cancel)'
+                      : 'Trade, build or play a card, then end your turn.'
           : `${cur.name} is taking their turn…`;
+        break;
+      case 'gold':
+        text = st.pendingGold?.[this.human] !== undefined ? `Gold! Choose ${st.pendingGold[this.human]} resource${st.pendingGold[this.human] > 1 ? 's' : ''}.` : 'Players are choosing gold…';
         break;
       case 'gameOver':
         text = `${st.players[st.winner!].name} wins!`;
@@ -840,6 +901,7 @@ export class App {
         const badges = [
           st.longestRoadOwner === p.id ? `<span class="badge">Longest Road</span>` : '',
           st.largestArmyOwner === p.id ? `<span class="badge">Largest Army</span>` : '',
+          st.specialVP?.[p.id] ? `<span class="badge sea" title="Island bonus points (included in VP)">⚓ Islands +${st.specialVP[p.id]}</span>` : '',
         ].join('');
         return `<div class="pcard ${active ? 'active' : ''}" style="--pc:${p.color}" data-pid="${p.id}">
           <div class="pc-head"><span class="pc-av">${this.avatarOf(p.id, 42)}</span><b>${esc(p.name)}</b><span class="muted small">${role}</span>${active && p.isAI ? '<span class="thinking">thinking</span>' : ''}</div>
@@ -897,12 +959,20 @@ export class App {
     const canSet = main && canAfford(me, COSTS.settlement) && legalSettlements(this.board, st, this.human).length > 0;
     const canCity = main && canAfford(me, COSTS.city) && legalCities(st, this.human).length > 0;
     const canDev = main && canAfford(me, COSTS.dev) && st.devDeck.length > 0;
+    const sea = !!this.board.seafarers;
+    const canShip = sea && main && canAfford(me, COSTS.ship) && legalShips(this.board, st, this.human).length > 0;
+    const canMove = sea && main && movableShips(this.board, st, this.human).length > 0;
+    const switchable =
+      sea && myTurn && ((st.phase === 'setupRoad' && legalSetupShips(this.board, st).length > 0) || (st.phase === 'roadBuilding' && legalShips(this.board, st, this.human).length > 0));
     const a = $('#actions');
     a.innerHTML = `
       <button class="act roll" id="b-roll" ${myTurn && st.phase === 'roll' ? '' : 'disabled'}>Roll dice <kbd>R</kbd></button>
       <button class="act ${this.mode === 'road' ? 'on' : ''}" id="b-road" ${canRoad ? '' : 'disabled'}>Road ${cost(COSTS.road)}</button>
       <button class="act ${this.mode === 'settlement' ? 'on' : ''}" id="b-set" ${canSet ? '' : 'disabled'}>Settlement ${cost(COSTS.settlement)}</button>
       <button class="act ${this.mode === 'city' ? 'on' : ''}" id="b-city" ${canCity ? '' : 'disabled'}>City ${cost(COSTS.city)}</button>
+      ${sea ? `<button class="act ${this.mode === 'ship' ? 'on' : ''}" id="b-ship" ${canShip ? '' : 'disabled'}>Ship ${cost(COSTS.ship)}</button>
+      <button class="act ${this.mode === 'moveFrom' || this.mode === 'moveTo' ? 'on' : ''}" id="b-move" ${canMove ? '' : 'disabled'} title="Move one ship with an open end (once per turn)">Move ship</button>` : ''}
+      ${switchable ? `<div class="seg small-seg" id="rsw"><button data-v="road" class="${this.placeAsShip ? '' : 'sel'}">Road</button><button data-v="ship" class="${this.placeAsShip ? 'sel' : ''}">Ship</button></div>` : ''}
       <button class="act" id="b-dev" ${canDev ? '' : 'disabled'}>Dev card ${cost(COSTS.dev)} <span class="muted tiny">(${st.devDeck.length})</span></button>
       <button class="act" id="b-trade" ${main && handSize(me) > 0 ? '' : 'disabled'}>Trade <kbd>T</kbd></button>
       ${st.phase === 'roadBuilding' && myTurn ? `<button class="act" id="b-endrb">Stop building</button>` : ''}
@@ -912,6 +982,15 @@ export class App {
     $('#b-set').addEventListener('click', () => this.setMode('settlement'));
     $('#b-city').addEventListener('click', () => this.setMode('city'));
     $('#b-dev').addEventListener('click', () => this.dispatch({ type: 'buyDev' }));
+    document.getElementById('b-ship')?.addEventListener('click', () => this.setMode('ship'));
+    document.getElementById('b-move')?.addEventListener('click', () => this.setMode('moveFrom'));
+    document.querySelectorAll<HTMLElement>('#rsw button').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.placeAsShip = b.dataset.v === 'ship';
+        this.render();
+        this.renderHighlights();
+      }),
+    );
     $('#b-trade').addEventListener('click', () => this.openTrade());
     $('#b-end').addEventListener('click', () => {
       this.mode = 'none';
@@ -920,8 +999,10 @@ export class App {
     document.getElementById('b-endrb')?.addEventListener('click', () => this.dispatch({ type: 'endRoadBuilding' }));
   }
 
-  private setMode(m: 'road' | 'settlement' | 'city') {
-    this.mode = this.mode === m ? 'none' : m;
+  private setMode(m: 'road' | 'settlement' | 'city' | 'ship' | 'moveFrom') {
+    const on = this.mode === m || (m === 'moveFrom' && this.mode === 'moveTo');
+    this.mode = on ? 'none' : m;
+    this.moveFrom = null;
     this.render();
     this.renderHighlights();
   }
@@ -942,15 +1023,24 @@ export class App {
       case 'setupSettlement':
         v.highlight('vertex', legalSetupSettlements(this.board, st), guard((id) => this.dispatch({ type: 'placeSettlement', vertex: id })), color);
         break;
-      case 'setupRoad':
-        v.highlight('edge', legalSetupRoads(this.board, st), guard((id) => this.dispatch({ type: 'placeRoad', edge: id })), color);
+      case 'setupRoad': {
+        const roads = legalSetupRoads(this.board, st);
+        if (!roads.length && legalSetupShips(this.board, st).length) this.placeAsShip = true;
+        if (this.placeAsShip) v.highlight('edge', legalSetupShips(this.board, st), guard((id) => this.dispatch({ type: 'placeRoad', edge: id, ship: true })), SEA_HL);
+        else v.highlight('edge', roads, guard((id) => this.dispatch({ type: 'placeRoad', edge: id })), color);
         break;
+      }
       case 'robber':
         v.highlight('hex', legalRobberHexes(this.board, st), guard((id) => this.dispatch({ type: 'moveRobber', hex: id })), '#ffdd55');
+        if (this.board.seafarers) v.highlight('hex', legalPirateHexes(this.board, st), guard((id) => this.dispatch({ type: 'movePirate', hex: id })), SEA_HL, true);
         break;
-      case 'roadBuilding':
-        v.highlight('edge', legalRoads(this.board, st, this.human), guard((id) => this.dispatch({ type: 'buildRoad', edge: id })), color);
+      case 'roadBuilding': {
+        const roads = legalRoads(this.board, st, this.human);
+        if (!roads.length && legalShips(this.board, st, this.human).length) this.placeAsShip = true;
+        if (this.placeAsShip) v.highlight('edge', legalShips(this.board, st, this.human), guard((id) => this.dispatch({ type: 'buildShip', edge: id })), SEA_HL);
+        else v.highlight('edge', roads, guard((id) => this.dispatch({ type: 'buildRoad', edge: id })), color);
         break;
+      }
       case 'main':
         if (this.mode === 'road')
           v.highlight('edge', legalRoads(this.board, st, this.human), guard((id) => {
@@ -967,6 +1057,32 @@ export class App {
             this.mode = 'none';
             this.dispatch({ type: 'buildCity', vertex: id });
           }), color);
+        else if (this.mode === 'ship')
+          v.highlight('edge', legalShips(this.board, st, this.human), guard((id) => {
+            this.mode = 'none';
+            this.dispatch({ type: 'buildShip', edge: id });
+            if (canAfford(this.state.players[this.human], COSTS.ship) && legalShips(this.board, this.state, this.human).length) {
+              this.mode = 'ship'; // keep building ships while affordable
+              this.render();
+              this.renderHighlights();
+            }
+          }), SEA_HL);
+        else if (this.mode === 'moveFrom')
+          v.highlight('edge', movableShips(this.board, st, this.human), guard((id) => {
+            this.moveFrom = id;
+            this.mode = 'moveTo';
+            this.render();
+            this.renderHighlights();
+          }), '#ffdd55');
+        else if (this.mode === 'moveTo' && this.moveFrom !== null) {
+          const from = this.moveFrom;
+          v.highlight('edge', [from], guard(() => this.setMode('moveFrom')), '#ffdd55');
+          v.highlight('edge', shipMoveTargets(this.board, st, this.human, from), guard((id) => {
+            this.mode = 'none';
+            this.moveFrom = null;
+            this.dispatch({ type: 'moveShip', from, to: id });
+          }), SEA_HL, true);
+        }
         break;
     }
     if (st.phase === 'main' && this.mode === 'road') {
@@ -1059,6 +1175,10 @@ export class App {
           this.flyCardBetween(ev.victim, ev.thief, ev.thief === this.human || ev.victim === this.human ? ev.resource : null);
           if (ev.victim === this.human && ev.resource) this.toast(`${this.state.players[ev.thief].name} stole 1 ${RESOURCE_LABEL[ev.resource].toLowerCase()} from you.`, 'warn');
           if (ev.thief === this.human && ev.resource) this.toast(`You stole 1 ${RESOURCE_LABEL[ev.resource].toLowerCase()}.`);
+          break;
+        case 'islandBonus':
+          this.setMood(ev.player, 'happy', 3500);
+          this.toast(`${this.state.players[ev.player].name} settles a new island: +${ev.vp} VP!`, 'gold');
           break;
         case 'award':
           if (ev.player !== null) this.setMood(ev.player, 'happy', 3500);
@@ -1288,6 +1408,29 @@ export class App {
       p.querySelector('.plus')!.addEventListener('click', () => upd(1));
     });
     return () => counts;
+  }
+
+  /** Gold field: choose free resources (1 per settlement, 2 per city). */
+  private openGold() {
+    if (this.modalOpen) return;
+    const st = this.state;
+    const need = Math.min(st.pendingGold?.[this.human] ?? 0, totalCards(st.bank));
+    const m = this.openModal(`<h3>⛏ Gold! Choose ${need} resource${need > 1 ? 's' : ''}</h3><p class="muted">A gold field next to your building produced. Take any resources you like.</p>
+      <div class="picker" id="pk"></div><div class="modal-actions"><button class="primary" id="ok" disabled>Take</button></div>`);
+    const ok = $('#ok', m) as HTMLButtonElement;
+    const get = this.picker($('#pk', m), {
+      max: (r) => Math.min(need, st.bank[r]),
+      onChange: (c) => {
+        const n = totalCards(c);
+        ok.disabled = n !== need;
+        ok.textContent = n === need ? 'Take' : `Choose ${need - n} more`;
+      },
+    });
+    ok.textContent = `Choose ${need} more`;
+    ok.addEventListener('click', () => {
+      this.closeModal();
+      this.dispatch({ type: 'chooseGold', player: this.human, cards: get() }, this.human);
+    });
   }
 
   private openDiscard() {
@@ -1792,6 +1935,7 @@ export class App {
     } else if (k === 't' && st.phase === 'main') this.openTrade();
     else if (k === 'escape' && this.mode !== 'none') {
       this.mode = 'none';
+      this.moveFrom = null;
       this.render();
       this.renderHighlights();
     }

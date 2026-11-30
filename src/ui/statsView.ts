@@ -76,6 +76,9 @@ export function thisGameHtml(board: Board, s: GameState, avatar: (pid: number) =
   const players = s.players;
   const sevens = players.map((p) => ({ label: p.name, avatar: avatar(p.id), value: st.rollsBy[p.id]?.[7] ?? 0 }));
   const moved = players.map((p) => ({ label: p.name, avatar: avatar(p.id), value: st.robberMoves.filter((m) => m.by === p.id).length, note: `${st.robberMoves.filter((m) => m.by === p.id && m.knight).length} by Knight` }));
+  const pirateRows = st.pirateMoves
+    ? players.map((p) => ({ label: p.name, avatar: avatar(p.id), value: st.pirateMoves!.filter((m) => m.by === p.id).length }))
+    : null;
   const robbed = players.map((p) => ({ label: p.name, avatar: avatar(p.id), value: st.steals.reduce((t, row) => t + (row[p.id] ?? 0), 0) }));
   const blocked = players.map((p) => ({ label: p.name, avatar: avatar(p.id), value: st.blocked[p.id] ?? 0 }));
   const produced = players.map((p) => ({ label: p.name, avatar: avatar(p.id), value: st.produced[p.id] ?? 0 }));
@@ -94,6 +97,7 @@ export function thisGameHtml(board: Board, s: GameState, avatar: (pid: number) =
     <h4>Robber</h4>
     <div class="chart-grid">
       ${playerBars('Robber moves', moved, 'moves')}
+      ${pirateRows ? playerBars('Pirate moves', pirateRows, 'moves') : ''}
       ${playerBars('Cards stolen from', robbed, 'cards stolen')}
       ${playerBars('Production blocked by the robber', blocked, 'cards lost')}
       <div class="chart"><div class="chart-head"><b>Most-targeted hexes</b></div>${

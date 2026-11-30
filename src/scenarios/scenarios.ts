@@ -5,6 +5,7 @@ import { hexesInRadius } from '../engine/board';
 import type { HarborType, Terrain } from '../engine/types';
 import type { ScenarioDef } from './generator';
 import { CLAUDE_ISLE } from './claudeIsle';
+import { FOUR_ISLANDS_3, FOUR_ISLANDS_4, NEW_SHORES_3, NEW_SHORES_4 } from './seafarersMaps';
 
 const rep = <T,>(v: T, n: number): T[] => Array(n).fill(v);
 
@@ -194,7 +195,48 @@ export const SCENARIOS: ScenarioDef[] = [
   },
 ];
 
+// ---- Seafarers scenarios (fixed maps per player count; generator fields are unused) ----
+const seaStub = (vp: number) => ({
+  vpToWin: vp,
+  land: [] as [number, number][],
+  terrainPool: [] as Terrain[],
+  numberPool: [] as number[],
+  harborPool: [] as HarborType[],
+  defaultMode: 'spiral' as const,
+  minPlayers: 3,
+  maxPlayers: 4,
+});
+
+export const SEAFARERS_SCENARIOS: ScenarioDef[] = [
+  {
+    ...seaStub(14),
+    id: 'sf-new-shores',
+    name: 'Heading for New Shores',
+    description: 'Seafarers: start on the main island, then sail to the small islands (+2 VP for your first settlement on each). Two gold fields. 14 VP.',
+    seafarers: { maps: { 3: NEW_SHORES_3, 4: NEW_SHORES_4 } },
+    source: 'Seafarers rulebook (2025), pages 4–5.',
+  },
+  {
+    ...seaStub(13),
+    id: 'sf-four-islands',
+    name: 'The Four Islands',
+    description: 'Seafarers: four islands. Start on one or two of them; every other island gives +2 VP for your first settlement there. 13 VP.',
+    seafarers: { maps: { 3: FOUR_ISLANDS_3, 4: FOUR_ISLANDS_4 } },
+    source: 'Seafarers rulebook (2025), pages 6–7.',
+  },
+  {
+    ...seaStub(12),
+    id: 'sf-new-world',
+    name: 'New World',
+    description: 'Seafarers: a new random archipelago every game (4–5 islands). +1 VP for your first settlement on each island you did not start on. 12 VP.',
+    seafarers: { random: true },
+    source: 'Seafarers rulebook (2025), New World variant.',
+  },
+];
+
 export function getScenario(id: string): ScenarioDef {
+  const sf = SEAFARERS_SCENARIOS.find((x) => x.id === id);
+  if (sf) return sf;
   const s = SCENARIOS.find((x) => x.id === id);
   if (!s) throw new Error(`Unknown scenario ${id}`);
   return s;

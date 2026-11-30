@@ -1,8 +1,18 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
-## Unreleased (next: Ver9)
-- Seafarers computer players: they plan land-and-sea routes, value island bonuses and gold fields, choose the robber or the pirate, pick gold resources and take starting ships. They aren't playable from the start screen yet; that is step 3. See docs/next-steps.md.
+## Ver9 — Seafarers
+- **Three Seafarers scenarios** on the start screen (3 or 4 players):
+  - *Heading for New Shores* (14 VP): the official 3- and 4-player maps. Start on the main island; +2 VP for your first settlement on each small island; two gold fields.
+  - *The Four Islands* (13 VP): the official 3- and 4-player maps. Start on one or two islands; +2 VP for each other island you settle.
+  - *New World* (12 VP): a new random archipelago every game, built to the rulebook's New World component list; +1 VP per new island.
+- **Ships:** build them with the **Ship** button (lumber + wool). **Move ship** moves one ship with an open end per turn. A **Road / Ship** switch appears for your starting road and for Road Building.
+- **Pirate:** on a 7 or a Knight, click a yellow land hex for the robber or a blue sea hex for the pirate. The pirate steals from ship owners and blocks ships.
+- **Gold fields:** a window lets you choose your free resources. Computer players choose automatically.
+- **Computer players sail:** they plan land-and-sea routes, value island bonuses and gold, choose robber or pirate, and take starting ships.
+- **New artwork:** player ships in your colour, a black pirate ship, and an **⚓ Islands +N** badge in the player panels. Pirate moves appear in the statistics.
+- Fixes: a long status message no longer pushes the side panel off-screen, and the action buttons wrap instead of overflowing.
+- **Tested:** 42 rule and map tests (every map is checked against its rulebook component table); about 1,350 bot games across all Seafarers scenarios with no rule errors; complete games played in the browser on all three scenarios.
 
 ## Ver8
 - **Trade offers you can pay:** computer players' offers, counter-offers and "What do you want?" answers are only shown when you hold the cards they ask for. The computer players still never see your hand.

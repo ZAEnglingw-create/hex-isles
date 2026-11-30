@@ -1,6 +1,6 @@
 {
   "name": "hex-isles",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "description": "Hex Isles: a single-player island trading game with computer opponents",
   "scripts": {
     "dev": "vite",
@@ -19,5 +19,5 @@
   },
   "private": true,
   "type": "module",
-  "gameVersion": 8
+  "gameVersion": 9
 }

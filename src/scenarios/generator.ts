@@ -3,6 +3,9 @@
 import { AXIAL_DIRS, axialKey, buildBoard, hexToPixel, hexCorner, type HarborSpec, type HexSpec, type MapSpec } from '../engine/board';
 import { Rng } from '../engine/rng';
 import { PIPS, type Board, type HarborType, type Terrain } from '../engine/types';
+import { newWorldMap } from './newWorld';
+import { buildSeafarersBoard } from './seafarersBoard';
+import type { SeafarersMap } from './seafarersMaps';
 
 export type NumberMode = 'spiral' | 'random' | 'balanced';
 
@@ -26,6 +29,8 @@ export interface ScenarioDef {
   /** Harbor types for the slots when the layout is fixed. */
   fixedHarborTypes?: HarborType[];
   source?: string; // where the layout comes from
+  /** Seafarers scenario: an official map per player count, or a random New World map. */
+  seafarers?: { maps?: Partial<Record<number, SeafarersMap>>; random?: boolean };
 }
 
 export type HarborMode = 'official' | 'coast';
@@ -33,6 +38,7 @@ export type DesertMode = 'random' | 'center';
 export interface MapOptions {
   harbors?: HarborMode; // official positions with shuffled types, or anywhere on the coast
   desert?: DesertMode;
+  players?: number; // Seafarers maps differ for 3 and 4 players
 }
 
 const RED = (n: number | null) => n === 6 || n === 8;
@@ -296,7 +302,23 @@ export interface GeneratedMap {
   report: BalanceReport;
 }
 
+/** Simple fairness figures for a finished board (used for Seafarers maps). */
+function reportFromBoard(board: Board): BalanceReport {
+  const pips: Record<string, number> = {};
+  for (const h of board.hexes) if (h.number && h.terrain !== 'sea') pips[h.terrain] = (pips[h.terrain] ?? 0) + PIPS[h.number];
+  const spots = board.vertices
+    .map((v) => v.hexes.reduce((t, h) => t + (board.hexes[h].number ? PIPS[board.hexes[h].number!] : 0), 0))
+    .sort((a, b) => b - a);
+  return { score: 0, resourcePips: pips, bestSpot: spots[0], topSpotSpread: spots[0] - spots[7], sameNumberAdjacent: 0, sameTerrainAdjacent: 0, redAdjacent: 0 };
+}
+
 export function generateMap(def: ScenarioDef, seed: number, mode: NumberMode = def.defaultMode, opts: MapOptions = {}): GeneratedMap {
+  if (def.seafarers) {
+    const players = opts.players === 3 ? 3 : 4;
+    const map = def.seafarers.random ? newWorldMap(seed, players) : def.seafarers.maps?.[players] ?? Object.values(def.seafarers.maps ?? {})[0]!;
+    const board = buildSeafarersBoard(map);
+    return { board, report: reportFromBoard(board) };
+  }
   const rng = new Rng(seed);
   const nbrs = neighborsIndex(def.land);
   let layout: Layout;

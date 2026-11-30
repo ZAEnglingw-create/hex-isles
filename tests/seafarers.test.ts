@@ -282,3 +282,70 @@ describe('computer players at sea', () => {
     expect(bonuses).toBeGreaterThan(2);
   });
 });
+
+import { FOUR_ISLANDS_3, FOUR_ISLANDS_4, NEW_SHORES_3, type SeafarersMap } from '../src/scenarios/seafarersMaps';
+import { newWorldMap } from '../src/scenarios/newWorld';
+import { AXIAL_DIRS as DIRS, axialKey as AK } from '../src/engine/board';
+
+/** Check a map against the rulebook component table and general sanity rules. */
+function checkMap(m: SeafarersMap, hexes: number[], discs: number[], harbors: [number, number]) {
+  const kinds = ['gold', 'hills', 'forest', 'pasture', 'fields', 'mountains', 'desert'];
+  expect(kinds.map((k) => m.land.filter((h) => h.terrain === k).length)).toEqual(hexes);
+  const nums = m.land.map((h) => h.number).filter((n): n is number => n !== null);
+  expect([2, 3, 4, 5, 6, 8, 9, 10, 11, 12].map((n) => nums.filter((x) => x === n).length)).toEqual(discs);
+  expect(m.harbors.filter((h) => h.type !== 'any')).toHaveLength(harbors[0]);
+  expect(m.harbors.filter((h) => h.type === 'any')).toHaveLength(harbors[1]);
+  const isl = new Map(m.land.map((h) => [AK(...h.at), h.island]));
+  for (const h of m.land) for (const [dq, dr] of DIRS) {
+    const n = isl.get(AK(h.at[0] + dq, h.at[1] + dr));
+    if (n !== undefined) expect(n).toBe(h.island); // labelled islands = connected land
+  }
+  const frame = new Set(m.frame.map((c) => AK(...c)));
+  for (const h of m.land) expect(frame.has(AK(...h.at))).toBe(true);
+  for (const hb of m.harbors) {
+    expect(isl.has(AK(...hb.sea))).toBe(false);
+    expect(isl.has(AK(...hb.land))).toBe(true);
+    expect(DIRS.some(([dq, dr]) => hb.sea[0] + dq === hb.land[0] && hb.sea[1] + dr === hb.land[1])).toBe(true);
+  }
+  expect(isl.has(AK(...m.robber))).toBe(true);
+  expect(isl.has(AK(...m.pirate))).toBe(false);
+  // the board builds, and harbors never share a corner
+  const b = buildSeafarersBoard(m);
+  const corners = new Set<number>();
+  for (const hb of b.harbors) for (const v of b.edges[hb.edge].v) {
+    expect(corners.has(v)).toBe(false);
+    corners.add(v);
+  }
+  return b;
+}
+
+describe('all Seafarers maps match the rulebook', () => {
+  it('Heading for New Shores, 3 players', () => {
+    const b = checkMap(NEW_SHORES_3, [2, 4, 3, 5, 4, 4, 0], [1, 2, 3, 3, 2, 3, 2, 3, 2, 1], [5, 3]);
+    expect(board.hexes.length).toBeGreaterThan(0);
+    expect(b.hexes[b.robberStart].number).toBe(12); // 3 players: robber on the 12
+  });
+  it('The Four Islands, 3 players', () => {
+    const b = checkMap(FOUR_ISLANDS_3, [0, 4, 4, 4, 4, 4, 0], [1, 2, 2, 3, 2, 2, 3, 2, 2, 1], [5, 4]);
+    expect(b.hexes[b.robberStart].number).toBe(12);
+    expect(new Set(FOUR_ISLANDS_3.land.map((h) => h.island)).size).toBe(4);
+  });
+  it('The Four Islands, 4 players', () => {
+    const b = checkMap(FOUR_ISLANDS_4, [0, 4, 5, 5, 5, 4, 0], [1, 2, 3, 3, 2, 2, 3, 3, 3, 1], [5, 4]);
+    expect(b.hexes[b.robberStart].number).toBe(12);
+    expect(new Set(FOUR_ISLANDS_4.land.map((h) => h.island)).size).toBe(4);
+  });
+  it('New World: random archipelagos follow the New World rules', () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const m = newWorldMap(seed, 4);
+      checkMap(m, [0, 4, 5, 5, 5, 4, 0], [1, 3, 3, 3, 2, 2, 3, 3, 2, 1], [5, 5]);
+      expect(m.frame.length - m.land.length).toBe(19); // 19 sea hexes
+      const at = new Map(m.land.map((h) => [AK(...h.at), h.number]));
+      for (const h of m.land) {
+        if (h.number !== 6 && h.number !== 8) continue;
+        for (const [dq, dr] of DIRS) expect([6, 8]).not.toContain(at.get(AK(h.at[0] + dq, h.at[1] + dr)));
+      }
+      expect(new Set(m.land.map((h) => h.island)).size).toBeGreaterThanOrEqual(4);
+    }
+  });
+});

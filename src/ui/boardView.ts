@@ -12,6 +12,8 @@ import {
   RESOURCE_COLORS,
   roadShape,
   robberShape,
+  pirateShape,
+  shipShape,
   settlementShape,
   tileSvg,
 } from './art';
@@ -25,6 +27,7 @@ export class BoardView {
   private layers: Record<string, SVGGElement> = {};
   private pieces = new Map<string, SVGGElement>();
   private robber: SVGGElement | null = null;
+  private pirate: SVGGElement | null = null;
   private colors: string[] = [];
   private base = { x: 0, y: 0, w: 1, h: 1 };
   private view = { x: 0, y: 0, w: 1, h: 1 };
@@ -212,6 +215,10 @@ export class BoardView {
         return this.el(`<g transform="translate(${edge.x} ${edge.y})"><g class="piece">${roadShape(this.colors[owner], edge.angle)}</g></g>`);
       });
     }
+    for (const [e, owner] of Object.entries(state.ships ?? {})) {
+      const edge = board.edges[Number(e)];
+      wanted.set(`ship-${e}-${owner}`, () => this.el(`<g transform="translate(${edge.x} ${edge.y})"><g class="piece"><g transform="scale(1.15)">${shipShape(this.colors[owner])}</g></g></g>`));
+    }
     for (const [v, b] of Object.entries(state.buildings)) {
       const vert = board.vertices[Number(v)];
       wanted.set(`bld-${v}-${b.owner}-${b.type}`, () =>
@@ -228,8 +235,15 @@ export class BoardView {
       if (this.pieces.has(k)) continue;
       const node = make();
       if (animate) node.querySelector('.piece')?.classList.add('drop-in');
-      (k.startsWith('road') ? this.layers.roads : this.layers.buildings).appendChild(node);
+      (k.startsWith('road') || k.startsWith('ship') ? this.layers.roads : this.layers.buildings).appendChild(node);
       this.pieces.set(k, node);
+    }
+    if (state.pirateHex !== undefined && state.pirateHex !== null) {
+      const ph = board.hexes[state.pirateHex];
+      if (!this.pirate) {
+        this.pirate = this.el(`<g class="robber pirate-piece" style="transform: translate(${ph.x}px, ${ph.y}px)"><g transform="scale(1.1)">${pirateShape()}</g></g>`);
+        this.layers.robber.appendChild(this.pirate);
+      } else this.pirate.style.transform = `translate(${ph.x}px, ${ph.y}px)`;
     }
     const rh = board.hexes[state.robberHex];
     if (!this.robber) {
@@ -250,8 +264,8 @@ export class BoardView {
     this.layers.highlights.innerHTML = '';
   }
 
-  highlight(kind: HighlightKind, ids: number[], onPick: (id: number) => void, color = '#fff') {
-    this.clearHighlights();
+  highlight(kind: HighlightKind, ids: number[], onPick: (id: number) => void, color = '#fff', keep = false) {
+    if (!keep) this.clearHighlights();
     const g = this.layers.highlights;
     for (const id of ids) {
       let node: SVGGElement;
