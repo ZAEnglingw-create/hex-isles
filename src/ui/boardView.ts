@@ -22,6 +22,9 @@ const NS = 'http://www.w3.org/2000/svg';
 
 export type HighlightKind = 'vertex' | 'edge' | 'hex';
 
+/** How much larger the tiles start than a whole-board fit (open sea at the rim is cropped). */
+const TILE_ZOOM = 1.15;
+
 export class BoardView {
   svg: SVGSVGElement;
   private layers: Record<string, SVGGElement> = {};
@@ -31,6 +34,11 @@ export class BoardView {
   private colors: string[] = [];
   private base = { x: 0, y: 0, w: 1, h: 1 };
   private view = { x: 0, y: 0, w: 1, h: 1 };
+  /** Starting view: the board shown up to 15% larger, cropping only open sea at the rim. */
+  private home = { x: 0, y: 0, w: 1, h: 1 };
+  private land = { x: 0, y: 0, w: 1, h: 1 };
+  /** Width / height of the board area on screen; the view box always has this shape. */
+  private aspect = 1;
   private dragged = false;
 
   constructor(private container: HTMLElement, private board: Board) {
@@ -44,9 +52,15 @@ export class BoardView {
     const w = Math.max(...xs) + pad - minX;
     const h = Math.max(...ys) + pad - minY;
     this.base = { x: minX, y: minY, w, h };
-    this.view = { ...this.base };
-    this.applyView();
+    // land plus room for the harbor markers on the coast must stay in view
+    const land = board.hexes.filter((hx) => hx.terrain !== 'sea');
+    const lx0 = Math.min(...land.map((hx) => hx.x)) - 1.45;
+    const ly0 = Math.min(...land.map((hx) => hx.y)) - 1.5;
+    this.land = { x: lx0, y: ly0, w: Math.max(...land.map((hx) => hx.x)) + 1.45 - lx0, h: Math.max(...land.map((hx) => hx.y)) + 1.5 - ly0 };
+    this.aspect = w / h;
+    this.fitHome();
     this.svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    this.svg.classList.toggle('zoomed', this.canPan);
     ensureGlobalDefs();
     for (const name of ['sea', 'tiles', 'harbors', 'tokens', 'roads', 'buildings', 'robber', 'fx', 'highlights']) {
       const g = document.createElementNS(NS, 'g');
@@ -56,6 +70,8 @@ export class BoardView {
     }
     container.innerHTML = '';
     container.appendChild(this.svg);
+    this.fitHome();
+    new ResizeObserver(() => this.fitHome()).observe(container);
     this.drawStatic();
     this.enableZoom();
   }
@@ -74,23 +90,62 @@ export class BoardView {
     return { x: this.view.x + (clientX - r.left - ox) / k, y: this.view.y + (clientY - r.top - oy) / k, k };
   }
 
-  private clampView() {
-    const v = this.view;
-    const b = this.base;
-    v.w = Math.min(b.w, Math.max(b.w / 4, v.w));
-    v.h = (v.w * b.h) / b.w;
-    v.x = Math.min(b.x + b.w - v.w, Math.max(b.x, v.x));
-    v.y = Math.min(b.y + b.h - v.h, Math.max(b.y, v.y));
+  /** Widest view: the whole board, in the shape of the board area. */
+  private get fullW(): number {
+    return Math.max(this.base.w, this.base.h * this.aspect);
   }
 
+  /**
+   * The starting view: tiles TILE_ZOOM times larger than a whole-board fit, centred on the land.
+   * Only open sea at the rim is cropped; if the land would not fit, the zoom is reduced.
+   */
+  private fitHome() {
+    const r = this.container.getBoundingClientRect();
+    const wasHome = !this.zoomed;
+    if (r.width > 0 && r.height > 0) this.aspect = r.width / r.height;
+    const needW = Math.max(this.land.w, this.land.h * this.aspect);
+    const w = Math.min(this.fullW, Math.max(needW, this.fullW / TILE_ZOOM));
+    this.home = { x: this.land.x + this.land.w / 2 - w / 2, y: this.land.y + this.land.h / 2 - w / this.aspect / 2, w, h: w / this.aspect };
+    this.clampBox(this.home);
+    if (wasHome) this.view = { ...this.home };
+    this.clampView();
+    this.applyView();
+    this.svg.classList.toggle('zoomed', this.canPan);
+  }
+
+  /** Keep a view box over the board: inside it when smaller, around it when larger. */
+  private clampBox(v: { x: number; y: number; w: number; h: number }) {
+    const b = this.base;
+    const axis = (pos: number, size: number, bmin: number, bsize: number) =>
+      size <= bsize ? Math.min(bmin + bsize - size, Math.max(bmin, pos)) : Math.min(bmin, Math.max(bmin + bsize - size, pos));
+    v.x = axis(v.x, v.w, b.x, b.w);
+    v.y = axis(v.y, v.h, b.y, b.h);
+  }
+
+  private clampView() {
+    const v = this.view;
+    v.w = Math.min(this.fullW, Math.max(this.fullW / 4, v.w));
+    v.h = v.w / this.aspect;
+    this.clampBox(v);
+  }
+
+  /** True when the view differs from the starting view (shows the Reset view button). */
   get zoomed(): boolean {
-    return this.view.w < this.base.w - 1e-6;
+    const v = this.view;
+    const o = this.home;
+    return Math.abs(v.w - o.w) > 1e-6 || Math.abs(v.x - o.x) > 1e-3 || Math.abs(v.y - o.y) > 1e-3;
+  }
+
+  /** Dragging pans whenever part of the board is outside the view. */
+  private get canPan(): boolean {
+    return this.view.w < this.base.w - 1e-6 || this.view.h < this.base.h - 1e-6;
   }
 
   resetZoom() {
-    this.view = { ...this.base };
+    this.view = { ...this.home };
     this.applyView();
-    this.svg.classList.remove('zoomed');
+    this.svg.classList.toggle('zoomed', this.canPan);
+    this.onZoom?.(false);
   }
 
   /** Mouse wheel zooms toward the pointer; dragging pans while zoomed in. */
@@ -109,14 +164,14 @@ export class BoardView {
         this.view.y += before.y - after.y;
         this.clampView();
         this.applyView();
-        this.svg.classList.toggle('zoomed', this.zoomed);
+        this.svg.classList.toggle('zoomed', this.canPan);
         this.onZoom?.(this.zoomed);
       },
       { passive: false },
     );
     let start: { x: number; y: number; vx: number; vy: number } | null = null;
     this.svg.addEventListener('pointerdown', (e) => {
-      if (!this.zoomed || e.button !== 0) return;
+      if (!this.canPan || e.button !== 0) return;
       start = { x: e.clientX, y: e.clientY, vx: this.view.x, vy: this.view.y };
       this.dragged = false;
     });
@@ -132,6 +187,7 @@ export class BoardView {
       this.view.y = start.vy - dy / k;
       this.clampView();
       this.applyView();
+      this.onZoom?.(this.zoomed);
     });
     window.addEventListener('pointerup', () => {
       start = null;
