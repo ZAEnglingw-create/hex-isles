@@ -112,4 +112,5 @@ npm test                                            # rule tests
 npm run typecheck
 npx tsx sim/simulate.ts classic 300 hard,medium,easy # strength ladder
 npx tsx sim/simulate.ts duel 300 medium,medium       # scenario balance (wins by seat)
+python3 scripts/make-share-zip.py HexIsles.zip      # a zip to share: game + player guide + source
 ```
