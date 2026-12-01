@@ -433,3 +433,43 @@ describe('all Seafarers maps match the rulebook', () => {
     }
   });
 });
+
+import { archipelagoMap } from '../src/scenarios/archipelago';
+
+describe("Claude's Archipelago generator", () => {
+  const RES_T = ['hills', 'forest', 'pasture', 'fields', 'mountains'];
+  const rot = (t: string, k: number) => (RES_T.includes(t) ? RES_T[(RES_T.indexOf(t) + k) % 5] : t);
+  it('every slice is the same island turned around, with resources rotated', () => {
+    let checked = 0;
+    for (const players of [3, 4] as const) {
+      for (let seed = 1; seed <= 40; seed++) {
+        const m = archipelagoMap(seed, players);
+        if (!m) continue;
+        checked++;
+        const at = new Map(m.land.map((h) => [AK(...h.at), h]));
+        const image = (q: number, r: number): [number, number] => (players === 3 ? [-q - r, q] : [1 - q, -r]);
+        for (const h of m.land) {
+          if (h.terrain === 'desert') continue;
+          const [q2, r2] = image(...h.at);
+          const o = at.get(AK(q2, r2))!;
+          expect(o).toBeDefined();
+          expect(o.number).toBe(h.number);
+          // slice k -> k+1 turns resources one step on; the last slice back to the first turns them back
+          const steps = players === 3 ? [1, 3] : [1, 4];
+          expect(steps.map((k) => rot(h.terrain, k))).toContain(o.terrain);
+        }
+        const b = buildSeafarersBoard(m);
+        // harbors never share a corner; robber on the crater; pirate at sea
+        const corners = new Set<number>();
+        for (const hb of b.harbors) for (const v of b.edges[hb.edge].v) {
+          expect(corners.has(v)).toBe(false);
+          corners.add(v);
+        }
+        expect(b.hexes[b.robberStart].terrain).toBe('desert');
+        expect(b.hexes[b.seafarers!.pirateStart].terrain).toBe('sea');
+        expect(b.harbors).toHaveLength(players === 3 ? 9 : 10);
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+});

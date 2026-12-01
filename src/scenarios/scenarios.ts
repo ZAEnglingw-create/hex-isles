@@ -5,6 +5,7 @@ import { hexesInRadius } from '../engine/board';
 import type { HarborType, Terrain } from '../engine/types';
 import type { ScenarioDef } from './generator';
 import { CLAUDE_ISLE } from './claudeIsle';
+import { CLAUDE_ARCHIPELAGO_3, CLAUDE_ARCHIPELAGO_4 } from './claudeArchipelago';
 import { FOUR_ISLANDS_3, FOUR_ISLANDS_4, NEW_SHORES_3, NEW_SHORES_4, THROUGH_DESERT_3, THROUGH_DESERT_4, FOG_ISLANDS_3, FOG_ISLANDS_4 } from './seafarersMaps';
 
 const rep = <T,>(v: T, n: number): T[] => Array(n).fill(v);
@@ -223,6 +224,14 @@ export const SEAFARERS_SCENARIOS: ScenarioDef[] = [
     description: 'Seafarers: four islands. Start on one or two of them; every other island gives +2 VP for your first settlement there. 13 VP.',
     seafarers: { maps: { 3: FOUR_ISLANDS_3, 4: FOUR_ISLANDS_4 } },
     source: 'Seafarers rulebook (2025), pages 6–7.',
+  },
+  {
+    ...seaStub(13),
+    id: 'sf-claude',
+    name: "Claude's Archipelago",
+    description: 'Seafarers, designed and playtested by AI: identical home islands turned around a fogged lagoon, each rich in different goods. Explore the fog around the desert crater, settle treasure islets (+2 VP per new island). 13 VP.',
+    seafarers: { maps: { 3: CLAUDE_ARCHIPELAGO_3, 4: CLAUDE_ARCHIPELAGO_4 } },
+    source: "Original design (docs/claudes-archipelago.md): generated with rotational symmetry, chosen from 400 candidates by thousands of bot games.",
   },
   {
     ...seaStub(12),
