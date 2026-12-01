@@ -118,6 +118,7 @@ const BASE_ROUNDS: Record<string, Record<number, number>> = {
   'sf-four-islands': { 3: 21.2, 4: 18 },
   'sf-desert': { 3: 24.5, 4: 17.8 },
   'sf-fog': { 3: 29, 4: 20.8 },
+  'sf-claude': { 3: 22.9, 4: 19.5 },
   'sf-new-world': { 3: 25.7, 4: 19.5 },
   duel: { 2: 25.4 },
 };

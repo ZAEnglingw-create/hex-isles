@@ -1,6 +1,6 @@
 # Where we left off (handover)
 
-**Last released version:** Ver13 (`releases/HexIsles.Ver13.html`): The Fog Islands (5 Seafarers scenarios in all). Ver12: flat board, dice that land on the corner tray. Ver11: computer-player skills, bigger tiles.
+**Last released version:** Ver14 (`releases/HexIsles.Ver14.html`): Claude's Archipelago, an AI-designed Seafarers map. Ver13: The Fog Islands. Ver12: flat board, dice on the corner tray. Ver11: computer-player skills.
 All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`).
 
 ## Seafarers status
@@ -10,7 +10,8 @@ All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`
 | 2. Computer players that sail | Done |
 | 3. Scenarios + UI (New Shores 3/4p, Four Islands 3/4p, New World) | Done (Ver9) |
 | 4. Through the Desert 3/4p, smarter bot setup | Done (Ver10) |
-| 5. The Fog Islands 3/4p (fog spaces explored by road or ship) | **Done (Ver13)** |
+| 5. The Fog Islands 3/4p (fog spaces explored by road or ship) | Done (Ver13) |
+| 6. Claude's Archipelago 3/4p (AI-designed, see docs/claudes-archipelago.md) | **Done (Ver14)** |
 
 ## Measured (Medium bots, 150–450 games each)
 | Scenario | Players | Rounds | Wins by turn order |
@@ -23,6 +24,8 @@ All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`
 | Through the Desert | 4 | 17.8 | 30 / 22 / 29 / 19 % |
 | The Fog Islands | 3 | 29.0 | 46 / 30 / 25 % (first to the fog wins more; 37 / 33 / 30 with exploring switched off) |
 | The Fog Islands | 4 | 20.8 | 47 / 24 / 14 / 15 % (the 4-player map is tight: 30 / 38 / 19 / 13 without exploring) |
+| Claude's Archipelago | 3 | 22.9 | 31 / 32 / 36 % |
+| Claude's Archipelago | 4 | 19.5 | 20 / 23 / 26 / 31 % (Aggressive Expansion strongest: 34 %) |
 | New World | 3 | 25.7 | 40 / 38 / 22 % (new map each game) |
 | New World | 4 | 19.5 | 33 / 23 / 23 / 21 % |
 
@@ -38,5 +41,4 @@ Strength on New Shores (3p): Hard 52%, Medium 33%, Easy 15%. On Through the Dese
 - Computer players never move ships (optional rule); they could use it to redirect routes.
 
 ## Next candidates
-- A "Claude's Archipelago" Seafarers map designed and playtested by AI (like Claude's Isle).
 - Later scenarios: Forgotten Tribe, Cloth for Catan, Pirate Islands, Wonders of Catan.

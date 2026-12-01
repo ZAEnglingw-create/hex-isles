@@ -1,6 +1,14 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver14 — Claude's Archipelago
+- **New Seafarers scenario: *Claude's Archipelago*** (3 or 4 players, 13 VP), an original map designed and playtested by AI.
+  - Identical home islands turned around a centre (three slices with 3 players, two halves with 4). Each home island is rich in different goods, because resources are rotated from slice to slice.
+  - A desert crater in a fogged lagoon (the robber starts there). Exploring it can find gold and new islands.
+  - Treasure islets between the home islands. +2 VP for the first settlement on each new island, including land discovered in the fog.
+- Chosen from 400 generated maps per player count: 40 playtested with 60 games each, the best 6 with 300 each. Bots used different strategies.
+- Results (300 games): wins by turn order 31 / 32 / 36 % (3 players) and 20 / 23 / 26 / 31 % (4 players). 23 and 19.5 rounds. No rule errors. See `docs/claudes-archipelago.md`.
+
 ## Ver13 — The Fog Islands
 - **New Seafarers scenario: *The Fog Islands*** (3 or 4 players, 12 VP), the official maps: two known islands with 12 fog spaces between them.
   - Build a road or ship that touches a fog space and it is turned over from a shuffled face-down stack (2 sea, 2 gold, 2 hills, 1 forest, 1 pasture, 2 fields, 2 mountains).
