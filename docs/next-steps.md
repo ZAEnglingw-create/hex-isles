@@ -31,6 +31,13 @@ All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`
 
 Strength on New Shores (3p): Hard 52%, Medium 33%, Easy 15%. On Through the Desert (3p): Hard 45%, Medium 41%, Easy 14%.
 
+## Proposed for Ver15 (not started; ask the user)
+- **Points-to-win limits per map** (measured with `sim/vp-test.ts`, 100 Medium-bot games each):
+  - Claude's Archipelago finishes every game even at 24 VP (3p 34 rounds, 4p 28 rounds); the slider stops at 18. Offered: raise its limit to 24.
+  - Claude's Isle, 4 players: 15 VP with standard pieces finishes only 93/100 games, and 18 VP with extended pieces 87/100 (the island fills up). Fine up to 14 standard / 17 extended. Offered: cap it there. 3 players: fine up to 18.
+- The share zip (game + `share/README.txt` guide + source) is built with `python3 scripts/make-share-zip.py <out.zip>`.
+- Saving straight to the user's PC (Remote Control folders "claude docs", "Catan Game" on WolfgangPC) was not available to cloud sessions; the user downloads files from the chat instead.
+
 ## Open observations / ideas
 - The Fog Islands: the first player wins ~46% (race to the fog). Ideas: let bots weigh how close rivals are to each fog space, or try the variable setup (random island tiles).
 - Fog rule as implemented: a new road or ship reveals every unexplored space touching either end of it (rulebook: "adjacent to an intersection with an empty hex space").
