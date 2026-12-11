@@ -1,7 +1,7 @@
 {
   "name": "hex-isles",
-  "version": "15.0.0",
-  "description": "Hex Isles: a single-player island trading game with computer opponents",
+  "version": "16.0.0",
+  "description": "Hex Isles: an island trading game against computer players, offline or online with family",
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/copy-build.mjs",
@@ -26,7 +26,7 @@
   },
   "private": true,
   "type": "module",
-  "gameVersion": 15,
+  "gameVersion": 16,
   "dependencies": {
     "ws": "^8.23.2"
   },

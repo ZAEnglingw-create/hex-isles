@@ -142,7 +142,8 @@ async function playUntil(clients: Client[], code: string, done: () => boolean, m
 describe('game server over the network', () => {
   it('two people and a computer play a full game; a player reconnects; the server restarts and the game goes on', async () => {
     const dataDir = tmp();
-    let srv = await startServer({ port: 0, dataDir, staticDir: null, botDelayMs: 0, log: () => {} });
+    // scripted players act at machine speed, far faster than people: lift the rate limit here
+    let srv = await startServer({ port: 0, dataDir, staticDir: null, botDelayMs: 0, rateLimit: 10000, log: () => {} });
     const dad = new Client(srv.port, 'Dad', 1);
     const son = new Client(srv.port, 'Son', 2);
     await dad.connect();
@@ -174,7 +175,7 @@ describe('game server over the network', () => {
     dad.close();
     son.close();
     await srv.close();
-    srv = await startServer({ port: 0, dataDir, staticDir: null, botDelayMs: 0, log: () => {} });
+    srv = await startServer({ port: 0, dataDir, staticDir: null, botDelayMs: 0, rateLimit: 10000, log: () => {} });
     for (const c of [dad, son]) {
       c.port = srv.port;
       c.board = null;

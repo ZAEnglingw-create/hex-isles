@@ -1,6 +1,6 @@
 # Where we left off (handover)
 
-**Last released version:** Ver15 (`releases/HexIsles.Ver15.html`): Claude's Archipelago playable to 24 VP. Ver14: Claude's Archipelago. Ver13: The Fog Islands.
+**Last released version:** Ver16 (`releases/HexIsles.Ver16.html` + the game server in `server/`): online play with family. See docs/online-plan.md (build log) and docs/hosting.md (how to put it online). Ver15: Claude's Archipelago to 24 VP.
 All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`).
 
 ## Seafarers status
@@ -38,8 +38,8 @@ Strength on New Shores (3p): Hard 52%, Medium 33%, Easy 15%. On Through the Dese
 - The share zip (game + `share/README.txt` guide + source) is built with `python3 scripts/make-share-zip.py <out.zip>`.
 - Saving straight to the user's PC (Remote Control folders "claude docs", "Catan Game" on WolfgangPC) was not available to cloud sessions; the user downloads files from the chat instead.
 
-## Asked next: online play against a family member
-The user asked (Ver15 time) whether two people could play each other online in the evenings. Options were explained; awaiting their choice.
+## Online play (Ver16)
+Built as a real game server (the user chose option 4: family around the world). The user is arranging hosting; docs/hosting.md has the steps. Not yet tried: an actual Docker build (no Docker daemon in the cloud sandbox) and a real hosting provider. Ideas next: reminders when it is your turn, accounts that work across devices, a rematch button.
 
 ## Open observations / ideas
 - The Fog Islands: the first player wins ~46% (race to the fog). Ideas: let bots weigh how close rivals are to each fog space, or try the variable setup (random island tiles).

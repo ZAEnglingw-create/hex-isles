@@ -1933,7 +1933,8 @@ export class App {
 
   private async joinOnline(server: string, password: string, code: string, watchOnly = false) {
     const c = await this.connectOnline(server, password);
-    const clean = code.trim().toUpperCase().replace(/^HX-?/, 'HX-');
+    // accept "hx-4821", "HX4821" or just "4821"
+    const clean = `HX-${code.trim().toUpperCase().replace(/^HX-?/, '')}`;
     this.online = { code: clean, view: null, inGame: false, stateKey: '', myOfferId: null };
     c.watching.add(clean);
     await c.request(watchOnly ? { t: 'watchRoom', code: clean } : { t: 'joinRoom', code: clean });

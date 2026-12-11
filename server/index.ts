@@ -19,7 +19,7 @@ import { PROTOCOL_VERSION, type ClientMessage, type RoomSummary, type SeatSpec, 
 import { Room, type Seat } from './room';
 import { RoomStore } from './store';
 
-export const SERVER_VERSION = '16.0.0-dev';
+export const SERVER_VERSION = '16.0.0';
 
 export interface ServerOptions {
   port?: number;
@@ -28,6 +28,8 @@ export interface ServerOptions {
   password?: string;
   botDelayMs?: number;
   expireDays?: number;
+  /** messages per second each connection may send (bursts up to twice that); default 20 */
+  rateLimit?: number;
   log?: (msg: string) => void;
 }
 
@@ -168,13 +170,14 @@ export function startServer(opts: ServerOptions = {}): Promise<{ server: Server;
   // ------------------------------------------------------------------ WebSocket
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 64 * 1024 });
   wss.on('connection', (ws) => {
-    const c: Conn = { ws, token: null, name: '', rooms: new Set(), boards: new Set(), bucket: 40, last: Date.now() };
+    const rate = opts.rateLimit ?? 20;
+    const c: Conn = { ws, token: null, name: '', rooms: new Set(), boards: new Set(), bucket: rate * 2, last: Date.now() };
     conns.add(c);
     ws.on('close', () => conns.delete(c));
     ws.on('message', (raw) => {
-      // rate limit: about 20 messages a second, bursts up to 40
+      // rate limit: about `rate` messages a second, bursts up to twice that
       const now = Date.now();
-      c.bucket = Math.min(40, c.bucket + ((now - c.last) / 1000) * 20);
+      c.bucket = Math.min(rate * 2, c.bucket + ((now - c.last) / 1000) * rate);
       c.last = now;
       if (c.bucket < 1) {
         // still answer a request, so the browser is not left waiting

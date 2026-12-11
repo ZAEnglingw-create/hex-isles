@@ -133,8 +133,19 @@ The computer players never look at your cards. They only know what any player
 at the table could have seen.
 
 
-8. SAVING
----------
+8. PLAYING ONLINE WITH FAMILY
+----------------------------
+If the family has a Hex Isles game server, open its address in your browser (or type the
+address under "Play online with family" on the start screen).
+  * To host: set opponents to "Person (online)", press "Create online game" and share the
+    code (like HX-4821) or the link. Press "Start game" when everyone has joined.
+  * To join: type the code and press "Join".
+  * Close the browser any time: "My online games" brings your games back.
+  * Menu -> "Let the computer play for me" if you have to go.
+
+
+8b. SAVING
+-----------
   * The game saves itself after every move: "Resume last game" on the start screen.
   * "Save" writes a .hexsave file you can keep. Open it again with "Load game...".
   * "Link a stats folder..." (start screen) keeps your win record in a folder you choose.

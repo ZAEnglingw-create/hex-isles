@@ -1,6 +1,18 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver16 — Online play with family
+- **Play online:** a game server (`server/`) lets family members play together from anywhere, with computer players filling empty seats.
+  - On the start screen, set opponents to **Person (online)** and press **Create online game**. You get a code like `HX-4821` (and a link) to share.
+  - Family members press **Join** with the code. The host starts the game when everyone is in the lobby.
+  - The server runs the rules and the computer players, and each person sees only their own cards. Games are saved on the server, so they survive closed browsers, lost connections and server restarts. **My online games** reopens them.
+  - Trade offers between people, with live answers and counter-offers. Chat in the lobby and during the game.
+  - Menu: *let the computer play for me while I am away*. The host can hand a missing player's seat to the computer.
+  - Optional family password, so strangers cannot use the server.
+- **Hosting kit:** `Dockerfile`, `npm run build:web`, `npm run build:server`, `npm start`, and a step-by-step guide in `docs/hosting.md` (Render, Fly.io, Railway, your own server).
+- The offline game is unchanged. This file (`HexIsles.Ver16.html`) can also join an online game: type the server address under *Play online*.
+- Checked with 61 automatic tests: rules, server rooms, real network games with reconnects and a server restart, and 3,000 malformed moves. Two browsers also played full online games (Classic Isle and Claude's Archipelago) against a computer player.
+
 ## Ver15 — Longer archipelago games
 - *Claude's Archipelago* can now be played to **24 points** with *Extended pieces*, or to 20 with standard pieces (other maps: 15 / 18 as before).
 - Tested with 100 bot games per target: every game finished. At 24 points games last about 34 rounds with 3 players and 28 with 4.

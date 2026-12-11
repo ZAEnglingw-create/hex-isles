@@ -4,6 +4,25 @@ A single-player island trading and building game for the PC, played against 1–
 opponents. It uses the base-game and Seafarers mechanics of the well-known hex-island trading
 game, with original artwork and an original name.
 
+## Playing online with family
+Hex Isles has a game server, so family members can play together from anywhere. See
+**docs/hosting.md** to put it on the internet. Then everyone opens the server's address in a
+browser. Under **Play online with family** on the start screen:
+1. The host sets some opponents to **Person (online)** and presses **Create online game**.
+2. Share the code (e.g. `HX-4821`) or the link shown in the lobby.
+3. Family members press **Join** with the code; the host presses **Start game**.
+
+Games are saved on the server. Close the browser any time and reopen the game later from **My
+online games**. Computer players fill the empty seats, and **Menu → let the computer play for
+me** covers someone who has to leave.
+
+Run a server on your own PC to try it:
+```bash
+npm install
+npm run build:web
+npm run server:dev      # then open http://localhost:8080 in two browser windows
+```
+
 ## Playing
 
 **Easiest:** double-click the newest `releases/HexIsles.VerN.html`. It is a single
@@ -101,14 +120,17 @@ from public events (card counting); they never look at your hand.
 src/engine/     rules engine (pure, deterministic, seeded RNG), board geometry, types
 src/scenarios/  scenario catalogue + map generator / fairness optimiser
 src/ai/         heuristic bot, headless runner, experimental Monte Carlo search (simulator only)
-src/ui/         SVG board renderer, original artwork, app (panels, dialogs, animations)
+src/ui/         SVG board renderer, original artwork, app (panels, dialogs, animations, online client)
+src/net/        messages between browser and game server
+server/         online game server: rooms, private views, computer players, saving (docs/online-plan.md)
 sim/            bot-vs-bot simulator for AI strength and scenario balance
 tests/          rule tests (vitest)
 ```
 
 ## Development commands
 ```bash
-npm test                                            # rule tests
+npm test                                            # rule and server tests
+npm run e2e:online                                  # two browsers play an online game through a local server
 npm run typecheck
 npx tsx sim/simulate.ts classic 300 hard,medium,easy # strength ladder
 npx tsx sim/simulate.ts duel 300 medium,medium       # scenario balance (wins by seat)
