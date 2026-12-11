@@ -210,3 +210,54 @@ describe('game server over the network', () => {
     await srv.close();
   });
 });
+
+describe('lobby over the network', () => {
+  it('host changes the table and settings; players chat; characters never clash; rooms list', async () => {
+    const srv = await startServer({ port: 0, dataDir: null, staticDir: null, botDelayMs: 0, log: () => {} });
+    const host = new Client(srv.port, 'Grandpa', 1);
+    const kid = new Client(srv.port, 'Mia', 2);
+    await host.connect();
+    await kid.connect();
+    // both chose the same character on their start screens
+    await host.req({ t: 'hello', token: host.token, name: 'Grandpa', avatar: 'ada', protocol: PROTOCOL_VERSION });
+    await kid.req({ t: 'hello', token: kid.token, name: 'Mia', avatar: 'ada', protocol: PROTOCOL_VERSION });
+    const { code } = (await host.req({ t: 'createRoom', settings: { scenarioId: 'classic', vpTarget: 12 }, seats: [{ kind: 'human' }, { kind: 'human' }] })) as { code: string };
+    await kid.req({ t: 'joinRoom', code });
+    await sleep(20);
+    const seats = kid.view!.seats;
+    expect(seats[0]).toMatchObject({ name: 'Grandpa', avatar: 'ada', host: true });
+    expect(seats[1].name).toBe('Mia');
+    expect(seats[1].avatar).not.toBe('ada');
+    expect(seats[1].color).not.toBe(seats[0].color);
+    // only the host changes things; a third seat (computer) is added, the map changed
+    await expect(kid.req({ t: 'setSettings', code, settings: { vpTarget: 9 } })).rejects.toThrow(/host/);
+    await host.req({ t: 'setSeats', code, seats: [{ kind: 'human' }, { kind: 'human' }, { kind: 'bot', level: 'hard' }] });
+    await host.req({ t: 'setSettings', code, settings: { scenarioId: 'sf-claude' } });
+    await sleep(20);
+    expect(kid.view!.seats).toHaveLength(3);
+    expect(kid.view!.seats[1]).toMatchObject({ name: 'Mia', you: true, taken: true }); // still seated
+    expect(kid.view!.settings.scenarioId).toBe('sf-claude');
+    await kid.req({ t: 'chat', code, text: '  hi   <b>Grandpa</b> ' });
+    await sleep(20);
+    expect(host.view!.chat.at(-1)).toMatchObject({ seat: 1, text: 'hi <b>Grandpa</b>' });
+    const list = (await kid.req({ t: 'myRooms' })) as { code: string; yourSeat: number }[];
+    expect(list).toEqual([expect.objectContaining({ code, yourSeat: 1 })]);
+    await host.req({ t: 'start', code });
+    await sleep(20);
+    expect(kid.view!.status).toBe('playing');
+    expect(kid.board!.scenarioName).toBe("Claude's Archipelago");
+    expect((kid.board as unknown as { fogStack?: unknown }).fogStack).toBeUndefined();
+    // a flood of messages is cut off, not crashing anything
+    const errors: string[] = [];
+    kid.ws.on('message', (raw) => {
+      const m = JSON.parse(String(raw));
+      if (m.t === 'error') errors.push(m.error);
+    });
+    for (let i = 0; i < 80; i++) kid.ws.send(JSON.stringify({ t: 'ping' }));
+    await sleep(50);
+    expect(errors).toContain('Too many messages');
+    host.close();
+    kid.close();
+    await srv.close();
+  });
+});

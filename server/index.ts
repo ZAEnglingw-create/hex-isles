@@ -224,7 +224,7 @@ export function startServer(opts: ServerOptions = {}): Promise<{ server: Server;
         if (seats.length < sc.minPlayers || seats.length > sc.maxPlayers) throw new Error(`${sc.name} needs ${sc.minPlayers}–${sc.maxPlayers} players`);
         const room = Room.create(store.newCode(), token, settings, seats);
         wire(room);
-        room.join(token, c.name, c.avatar);
+        room.join(token, c.name);
         store.add(room);
         watch(c, room);
         log(`room ${room.data.code} created (${sc.name}, ${seats.length} seats)`);
@@ -232,7 +232,8 @@ export function startServer(opts: ServerOptions = {}): Promise<{ server: Server;
       }
       case 'joinRoom': {
         const room = roomFor(c, m.code);
-        const seat = room.join(token, c.name, c.avatar);
+        const ch = CHARACTERS.find((x) => x.id === c.avatar);
+        const seat = room.join(token, c.name, ch?.id, ch?.color);
         watch(c, room);
         return { seat };
       }

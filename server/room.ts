@@ -145,8 +145,11 @@ export class Room {
     return this.data.hostToken === token;
   }
 
-  /** Take an open human seat (or return the seat already held). */
-  join(token: string, name: string, avatar?: string): number {
+  /**
+   * Take an open human seat (or return the seat already held). `avatar` is taken only if no
+   * other seat has that character (colours must differ); `color` goes with it.
+   */
+  join(token: string, name: string, avatar?: string, color?: string): number {
     const held = this.seatOf(token);
     if (held !== null) return held;
     const i = this.data.seats.findIndex((s) => s.kind === 'human' && !s.token);
@@ -154,7 +157,10 @@ export class Room {
     const seat = this.data.seats[i];
     seat.token = token;
     seat.name = name || seat.name;
-    if (avatar) seat.avatar = avatar;
+    if (avatar && color && !this.data.seats.some((s, j) => j !== i && s.avatar === avatar)) {
+      seat.avatar = avatar;
+      seat.color = color;
+    }
     if (this.data.state) this.data.state.players[i].name = seat.name;
     this.touch();
     return i;

@@ -42,7 +42,7 @@ Keep every commit green (`npx tsc -p .`, `npx vitest run`).
 - [x] **M2 Network.** `server/index.ts`: HTTP (static client + `/api/health`) and WebSocket.
   `src/net/protocol.ts` message types. Integration test with real sockets: create room, join,
   start, play to the end with scripted clients; reconnect mid-game with the same token.
-- [ ] **M3 Lobby & identity.** Tokens, names, avatars; create/join by code; list my rooms;
+- [x] **M3 Lobby & identity.** Tokens, names, avatars; create/join by code; list my rooms;
   host settings and seat changes before start; replace a missing player by a bot; chat;
   `FAMILY_PASSWORD`; input validation and message size/rate limits.
 - [ ] **M4 Client online mode.** Driver refactor of `src/ui/app.ts` (offline behaviour unchanged,
@@ -64,3 +64,4 @@ Keep every commit green (`npx tsc -p .`, `npx vitest run`).
 - 2026-12-11: plan written; scheduled check-in every 6 hours created (Hex Isles online build: continue). Starting M1.
 - 2026-12-11: M1 done: server/room.ts (seats, lobby, start, actions per seat, computer moves via an injectable scheduler, trade offers with answers / counter-offers, autoplay, hand a seat to the computer, chat, per-player views, save/load incl. fog). tests/server-room.test.ts: 6 tests (full game 2 people + 1 bot, no leaks, refusals, lobby, save/reload fog game, autoplay). Next: M2 network (ws).
 - 2026-12-11: M2 done: server/index.ts (HTTP static + /api/health, WebSocket /ws, rate limit, 64 KB message cap, FAMILY_PASSWORD), server/store.ts (one JSON file per room, atomic writes, reload on start), src/net/protocol.ts. Board sent once per connection without the fog stack (the map seed is hidden: it would predict the dice). tests/server-net.test.ts: full game over real sockets with reconnect and server restart; password + bad input. Dev run: npm run server:dev. Note for M5: one full-suite run hung until the test client got request timeouts; check the server never drops a reply. Next: M3 lobby details, then M4 client.
+- 2026-12-11: M3 done: tokens, names, characters (no colour clashes on join), create/join by code, my rooms, host-only seats/settings before start, chat, replace with computer, autoplay, password, limits. Lobby test over sockets. Client must HTML-escape chat and names (stored as typed). Next: M4 client online mode.
