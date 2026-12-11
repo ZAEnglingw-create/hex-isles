@@ -39,6 +39,9 @@ class Client {
       this.ws.once('open', ok);
       this.ws.once('error', fail);
     });
+    this.ws.on('close', () => {
+      for (const f of [...this.waiting.values()]) f({ t: 'error', error: 'closed' });
+    });
     this.ws.on('message', (raw) => {
       const m = JSON.parse(String(raw)) as ServerMessage;
       if (m.t === 'reply') this.waiting.get(m.rid)?.(m);
@@ -56,11 +59,15 @@ class Client {
   req(m: ClientMessage): Promise<unknown> {
     const rid = ++this.rid;
     return new Promise((ok, fail) => {
+      // never wait forever: a closed socket or a lost reply fails the request
+      const timer = setTimeout(() => this.waiting.get(rid)?.({ t: 'error', error: 'timeout' }), 5000);
       this.waiting.set(rid, (reply) => {
+        clearTimeout(timer);
         this.waiting.delete(rid);
         if (reply.t === 'reply' && reply.ok) ok(reply.data);
-        else fail(new Error(reply.t === 'reply' && !reply.ok ? reply.error : 'no reply'));
+        else fail(new Error(reply.t === 'reply' && !reply.ok ? reply.error : reply.t === 'error' ? reply.error : 'no reply'));
       });
+      if (this.ws.readyState !== WebSocket.OPEN) return this.waiting.get(rid)!({ t: 'error', error: 'not connected' });
       this.ws.send(JSON.stringify({ ...m, rid }));
     });
   }
