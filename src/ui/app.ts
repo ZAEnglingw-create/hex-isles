@@ -85,7 +85,8 @@ interface Setup {
 
 const EXTENDED_PIECES = { roads: 20, settlements: 7, cities: 6 };
 /** Highest target that still finished reliably in simulation (>= 99% of games). */
-const maxVP = (extended: boolean) => (extended ? 18 : 15);
+const maxVP = (extended: boolean, sc?: { maxVP?: { standard: number; extended: number } }) =>
+  extended ? sc?.maxVP?.extended ?? 18 : sc?.maxVP?.standard ?? 15;
 /** Measured average rounds at each scenario's default target (bot simulations), by player count. */
 const TERRAIN_NAME: Partial<Record<Terrain, string>> = { hills: 'hills', forest: 'a forest', pasture: 'a pasture', fields: 'fields', mountains: 'mountains', desert: 'desert' };
 
@@ -122,9 +123,11 @@ const BASE_ROUNDS: Record<string, Record<number, number>> = {
   'sf-new-world': { 3: 25.7, 4: 19.5 },
   duel: { 2: 25.4 },
 };
+/** Extra rounds per point above the standard target, as a share of the standard length (default 10%). */
+const ROUND_SLOPE: Record<string, number> = { 'sf-claude': 0.048 };
 function estimateRounds(scenarioId: string, players: number, vp: number, def: number): number {
   const base = BASE_ROUNDS[scenarioId]?.[players] ?? 20;
-  return Math.round(base * (1 + 0.1 * (vp - def)));
+  return Math.round(base * (1 + (ROUND_SLOPE[scenarioId] ?? 0.1) * (vp - def)));
 }
 
 interface SaveGame {
@@ -293,7 +296,7 @@ export class App {
             <div id="fixednote" class="muted small" hidden></div>
             <h2>Points to win</h2>
             <div class="vp-row"><input type="range" id="vp" min="6" max="15" step="1"><b id="vpval"></b><span class="muted small" id="vpest"></span></div>
-            <label class="check"><input type="checkbox" id="ext" ${s.extended ? 'checked' : ''}> Extended pieces (7 settlements, 6 cities, 20 roads) for long games, up to 18 points</label>
+            <label class="check"><input type="checkbox" id="ext" ${s.extended ? 'checked' : ''}> Extended pieces (7 settlements, 6 cities, 20 roads) for long games, up to <span id="extcap">18</span> points</label>
           </section>
           <section>
             <h2>You</h2>
@@ -366,7 +369,8 @@ export class App {
     };
     const renderVP = () => {
       const sc = getScenario(s.scenarioId);
-      const cap = maxVP(s.extended);
+      const cap = maxVP(s.extended, sc);
+      $('#extcap', el).textContent = String(maxVP(true, sc));
       const vpIn = $('#vp', el) as HTMLInputElement;
       vpIn.max = String(cap);
       const v = Math.min(cap, s.vpTarget ?? sc.vpToWin);
@@ -600,7 +604,7 @@ export class App {
     ];
     this.human = 0;
     this.gameGen++;
-    const vpToWin = Math.min(maxVP(s.extended), s.vpTarget ?? sc.vpToWin);
+    const vpToWin = Math.min(maxVP(s.extended, sc), s.vpTarget ?? sc.vpToWin);
     this.state = saved ?? createGame(this.board, configs, { seed: s.seed ^ 0x5bd1e995, vpToWin, pieces: s.extended ? EXTENDED_PIECES : undefined });
     syncFog(this.board, this.state); // The Fog Islands: put explored spaces back on a reloaded board
     if (!this.state.gameId) this.state.gameId = `${Date.now().toString(36)}-${randomSeed().toString(36)}`;

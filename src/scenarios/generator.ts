@@ -16,6 +16,8 @@ export interface ScenarioDef {
   minPlayers: number;
   maxPlayers: number;
   vpToWin: number;
+  /** Highest points-to-win offered (measured with sim/vp-test.ts); default 15, or 18 with extended pieces. */
+  maxVP?: { standard: number; extended: number };
   land: [number, number][]; // land hex coordinates
   terrainPool: Terrain[];
   numberPool: number[];
