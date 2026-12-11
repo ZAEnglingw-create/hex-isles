@@ -10,5 +10,5 @@
     "isolatedModules": true,
     "types": ["node"]
   },
-  "include": ["src", "sim", "tests"]
+  "include": ["src", "sim", "tests", "server"]
 }

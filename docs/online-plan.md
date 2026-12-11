@@ -34,7 +34,7 @@ Keep every commit green (`npx tsc -p .`, `npx vitest run`).
   section: name, create room, join with code, my open games.
 
 ## Milestones
-- [ ] **M1 Server core (no network).** `server/room.ts`: Room with seats, start, apply action
+- [x] **M1 Server core (no network).** `server/room.ts`: Room with seats, start, apply action
   per seat with actor checks, bot driver (injectable clock for tests), discard/gold/steal for
   humans, trade offers between humans and bots, per-player view filter, JSON save/load.
   Unit tests: a full game with 2 scripted "humans" + 1 bot finishes; views never leak hands,
@@ -62,3 +62,4 @@ Keep every commit green (`npx tsc -p .`, `npx vitest run`).
 ## Progress log
 (Newest last. One line per run: date, what was done, what is next.)
 - 2026-12-11: plan written; scheduled check-in every 6 hours created (Hex Isles online build: continue). Starting M1.
+- 2026-12-11: M1 done: server/room.ts (seats, lobby, start, actions per seat, computer moves via an injectable scheduler, trade offers with answers / counter-offers, autoplay, hand a seat to the computer, chat, per-player views, save/load incl. fog). tests/server-room.test.ts: 6 tests (full game 2 people + 1 bot, no leaks, refusals, lobby, save/reload fog game, autoplay). Next: M2 network (ws).
