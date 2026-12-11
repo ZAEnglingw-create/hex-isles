@@ -198,3 +198,45 @@ describe('server room', () => {
     expect(room.data.status).toBe('finished');
   });
 });
+
+describe('server room under attack (fuzz)', () => {
+  it('random and malformed actions never break the game state', () => {
+    const { room, queue, tokens } = makeRoom('sf-new-shores', [human('Ann'), human('Ben'), bot('Cleo')], 21);
+    room.start('tok-0');
+    let seed = 12345;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
+    const junk = () => pick<unknown>([-1, 0, 1, 2.5, 1e9, NaN, 'x', null, undefined, {}, [], 'brick', true, -999]);
+    const types = ['placeSettlement', 'placeRoad', 'buildRoad', 'buildSettlement', 'buildCity', 'buyDev', 'roll', 'discard', 'moveRobber', 'steal', 'playKnight', 'playRoadBuilding', 'playYearOfPlenty', 'playMonopoly', 'bankTrade', 'endRoadBuilding', 'buildShip', 'moveShip', 'movePirate', 'chooseGold', 'endTurn', 'hack', '__proto__'];
+    const total = (st: GameState) => {
+      let n = 0;
+      for (const r of ['brick', 'lumber', 'wool', 'grain', 'ore'] as const) n += st.bank[r] + st.players.reduce((a, p) => a + p.resources[r], 0);
+      return n;
+    };
+    const start = total(room.data.state!);
+    let refused = 0;
+    for (let i = 0; i < 3000 && room.data.status === 'playing'; i++) {
+      const action = { type: pick(types), vertex: junk(), edge: junk(), hex: junk(), victim: junk(), player: pick([0, 1, 2, junk()]), cards: pick([{ brick: junk(), ore: junk() }, junk(), { wool: -5 }]), resources: pick([['ore', 'ore'], [junk(), junk()], junk()]), resource: junk(), give: junk(), get: junk(), count: junk(), from: junk(), to: junk(), ship: junk() };
+      try {
+        room.act(pick(['tok-0', 'tok-1', 'nobody']), action as never);
+      } catch {
+        refused++;
+      }
+      try {
+        room.makeOffer(pick(['tok-0', 'tok-1']), { brick: junk() as number }, { ore: junk() as number }, [junk() as number, 2]);
+      } catch {
+        refused++;
+      }
+      while (queue.length && i % 3 === 0) queue.shift()!();
+      const st = room.data.state!;
+      for (const p of st.players) for (const r of ['brick', 'lumber', 'wool', 'grain', 'ore'] as const) expect(p.resources[r]).toBeGreaterThanOrEqual(0);
+      for (const r of ['brick', 'lumber', 'wool', 'grain', 'ore'] as const) expect(st.bank[r]).toBeGreaterThanOrEqual(0);
+      expect(total(st)).toBe(start);
+      expect(JSON.stringify(room.toJSON())).toBeTruthy(); // still saveable
+    }
+    expect(refused).toBeGreaterThan(1000);
+    // and the game can still be played to the end normally
+    playOut(room, queue, tokens);
+    expect(room.data.status).toBe('finished');
+  });
+});

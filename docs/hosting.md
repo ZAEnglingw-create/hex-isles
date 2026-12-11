@@ -23,6 +23,7 @@ Memory: about 100 MB. CPU: tiny (a game move takes milliseconds).
 | `STATIC_DIR` | `./dist` | the built game page (made by `npm run build:web`) |
 | `FAMILY_PASSWORD` | (none) | if set, everyone must type it to play: **recommended on a public server** |
 | `BOT_DELAY_MS` | 900 | pause before each computer move, so people can follow |
+| `ROOM_EXPIRE_DAYS` | 60 | games nobody has touched for this many days are deleted |
 
 ## Build and run (any machine)
 ```bash
@@ -91,4 +92,4 @@ and restart.
 - Each person's identity is a random key stored in their browser. Playing from another device
   or browser makes a new player. They can still join a game's open seat with its code.
 - Without `FAMILY_PASSWORD`, anyone who finds the address can start games on your server.
-- Games are kept until you delete their files. Automatic clean-up of old games is planned.
+- Games nobody has touched for 60 days are deleted automatically (`ROOM_EXPIRE_DAYS`).

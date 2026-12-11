@@ -45,11 +45,11 @@ Keep every commit green (`npx tsc -p .`, `npx vitest run`).
 - [x] **M3 Lobby & identity.** Tokens, names, avatars; create/join by code; list my rooms;
   host settings and seat changes before start; replace a missing player by a bot; chat;
   `FAMILY_PASSWORD`; input validation and message size/rate limits.
-- [ ] **M4 Client online mode.** Driver refactor of `src/ui/app.ts` (offline behaviour unchanged,
+- [x] **M4 Client online mode.** Driver refactor of `src/ui/app.ts` (offline behaviour unchanged,
   checked by the existing browser playthrough); Online section on the start screen; lobby
   screen; game screen fed by server views; offers between humans; connection indicator and
   automatic reconnect; whose-turn display for remote players.
-- [ ] **M5 Hardening.** Server restart resumes rooms; idle/abandoned rooms expire (e.g. 30 days);
+- [x] **M5 Hardening.** Server restart resumes rooms; idle/abandoned rooms expire (e.g. 30 days);
   turn reminder text ("waiting for Anna"); optional "computer plays for me when I am away";
   end-of-game stats per player; security review of the message handlers.
 - [ ] **M6 Hosting kit.** `npm run build:server`, `npm start`, `Dockerfile`, `docs/hosting.md`
@@ -67,3 +67,4 @@ Keep every commit green (`npx tsc -p .`, `npx vitest run`).
 - 2026-12-11: M3 done: tokens, names, characters (no colour clashes on join), create/join by code, my rooms, host-only seats/settings before start, chat, replace with computer, autoplay, password, limits. Lobby test over sockets. Client must HTML-escape chat and names (stored as typed). Next: M4 client online mode.
 - 2026-12-11: M4 core working: src/ui/online.ts (connection, auto-reconnect, token), start-screen *Play online* panel (server address, family password, Create / Join / My online games, /join/HX-XXXX links), opponents can be *Person (online)*, lobby screen (code, link, seats, chat, host starts), game screen fed by server views (no local rules or bots online; Save/Pause hidden; Chat button; connection dot), online trade offers (my offer window with live answers and counter-offers; incoming offers Accept/Decline), online menu (computer plays for me, host hands a seat to the computer). Browser test: two browsers + a computer played a full game against `npm run server:dev` with no errors (scratchpad online-e2e.cjs); offline playthroughs unchanged. Still to do in M4: counter-offer button for people answering an offer; keep this e2e script in the repo (tests/e2e). Then M5.
 - 2026-12-11: M6 mostly done early: docs/hosting.md (Render, Fly.io, Railway, VPS + Caddy, Docker), Dockerfile + .dockerignore, npm run build:web / build:server (esbuild bundle) / start. Checked: npm start serves the page, /join links and /api/health; production-only install runs. NOT checked: docker build (no Docker daemon in this sandbox). M4: counter-offers for people (and computers weigh counters); e2e moved to tests/e2e + npm run e2e:online.
+- 2026-12-11: M4 done (e2e on Classic and Claude's Archipelago: two browsers + computer, full games, counter-offers, no errors; runner fixed to stop its server). M5 done: rate-limited requests still get a reply (the earlier hang), max 20 unfinished games hosted per player, games untouched for ROOM_EXPIRE_DAYS (60) are deleted, computer turn guard (80 moves), fuzz test with 3000 malformed actions (state stays sound, game still finishes). Security review of handlers: inputs clipped/validated, 64 KB cap, spectators see no hands. Next: M6 leftovers (docker build untested here), then M7 release Ver16.

@@ -7,6 +7,7 @@
 //   STATIC_DIR       folder with the built browser client (default ./dist, from npm run build:web)
 //   FAMILY_PASSWORD  if set, needed to play (keeps strangers out of a public server)
 //   BOT_DELAY_MS     pause before each computer move (default 900)
+//   ROOM_EXPIRE_DAYS games untouched this long are deleted (default 60)
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -26,6 +27,7 @@ export interface ServerOptions {
   staticDir?: string | null;
   password?: string;
   botDelayMs?: number;
+  expireDays?: number;
   log?: (msg: string) => void;
 }
 
@@ -123,6 +125,18 @@ export function startServer(opts: ServerOptions = {}): Promise<{ server: Server;
     if (opts.botDelayMs !== undefined) room.data.settings.botDelayMs = opts.botDelayMs;
   };
   const { loaded, failed } = store.load(wire);
+  // forget games nobody has touched for a long time (checked at start and twice a day)
+  const expire = () => {
+    const limit = Date.now() - (opts.expireDays ?? 60) * 86400000;
+    for (const room of [...store.rooms.values()]) {
+      if (room.data.updatedAt >= limit) continue;
+      store.remove(room.data.code);
+      log(`removed old game ${room.data.code}`);
+    }
+  };
+  expire();
+  const expiry = setInterval(expire, 12 * 3600000);
+  expiry.unref();
   for (const room of store.rooms.values()) room.kick(); // computers carry on after a restart
   if (loaded) log(`loaded ${loaded} saved game(s)`);
   for (const f of failed) log(`could not load ${f}`);
@@ -162,7 +176,18 @@ export function startServer(opts: ServerOptions = {}): Promise<{ server: Server;
       const now = Date.now();
       c.bucket = Math.min(40, c.bucket + ((now - c.last) / 1000) * 20);
       c.last = now;
-      if (c.bucket < 1) return send(c, { t: 'error', error: 'Too many messages' });
+      if (c.bucket < 1) {
+        // still answer a request, so the browser is not left waiting
+        let rid = 0;
+        try {
+          rid = Number(JSON.parse(String(raw)).rid) || 0;
+        } catch {
+          /* not even JSON */
+        }
+        if (rid) send(c, { t: 'reply', rid, ok: false, error: 'Too many messages, slow down' });
+        else send(c, { t: 'error', error: 'Too many messages' });
+        return;
+      }
       c.bucket--;
       let m: ClientMessage;
       try {
@@ -208,6 +233,8 @@ export function startServer(opts: ServerOptions = {}): Promise<{ server: Server;
     const token = c.token;
     switch (m.t) {
       case 'createRoom': {
+        const mine = [...store.rooms.values()].filter((r) => r.isHost(token) && r.data.status !== 'finished').length;
+        if (mine >= 20) throw new Error('You already host 20 unfinished games; finish or leave some first');
         const sc = getScenario(clip(m.settings?.scenarioId, 40));
         const settings = {
           scenarioId: sc.id,
@@ -314,6 +341,7 @@ export function startServer(opts: ServerOptions = {}): Promise<{ server: Server;
         store,
         close: () =>
           new Promise<void>((done) => {
+            clearInterval(expiry);
             store.flush();
             for (const c of conns) c.ws.terminate();
             wss.close();
@@ -334,6 +362,7 @@ if (isMain) {
     staticDir: resolve(env.STATIC_DIR ?? 'dist'),
     password: env.FAMILY_PASSWORD ?? '',
     botDelayMs: env.BOT_DELAY_MS ? Number(env.BOT_DELAY_MS) : undefined,
+    expireDays: env.ROOM_EXPIRE_DAYS ? Number(env.ROOM_EXPIRE_DAYS) : undefined,
   }).then(({ close }) => {
     const stop = () => close().then(() => process.exit(0));
     process.on('SIGINT', stop);

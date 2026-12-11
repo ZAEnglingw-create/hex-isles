@@ -124,6 +124,8 @@ export class Room {
   /** schedules a computer move; tests replace it to run without waiting */
   schedule: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms);
   private botPending = false;
+  private botTurn = -1;
+  private botMovesThisTurn = 0;
 
   constructor(data: RoomData) {
     this.data = data;
@@ -459,6 +461,15 @@ export class Room {
     // a computer waits while its own offer is open to people
     if (this.data.offers.some((o) => o.from === pid)) return false;
     if (dryRun) return true;
+    // safety net: a computer that keeps acting in one turn is made to end it
+    if (this.botTurn !== st.turn) {
+      this.botTurn = st.turn;
+      this.botMovesThisTurn = 0;
+    }
+    if (++this.botMovesThisTurn > 80 && (st.phase === 'main' || st.phase === 'roadBuilding')) {
+      this.recover(new Error('too many moves in one turn'));
+      return true;
+    }
     const mv = botMove(this.board!, st, pid, this.mems[pid]);
     if (mv.kind === 'action') {
       try {
