@@ -75,6 +75,8 @@ export interface RoomView {
   settings: RoomSettings;
   seats: (Omit<Seat, 'token'> & { taken: boolean; you: boolean; host: boolean })[];
   you: number | null; // your seat, or null for a spectator
+  /** the board (sent once per connection; the fog stack is removed) */
+  board?: Board;
   state: GameState | null; // filtered: see viewState
   offers: Offer[]; // the offers you made or received
   chat: ChatLine[];
@@ -472,7 +474,15 @@ export class Room {
   }
 
   // ------------------------------------------------------------------ views & saving
-  view(token: string | null): RoomView {
+  /** The board without anything secret (the face-down fog stack). */
+  publicBoard(): Board | undefined {
+    if (!this.board) return undefined;
+    const { fogStack: _hidden, ...rest } = this.board;
+    void _hidden;
+    return rest as Board;
+  }
+
+  view(token: string | null, withBoard = false): RoomView {
     const seat = token ? this.seatOf(token) : null;
     return {
       code: this.data.code,
@@ -483,6 +493,7 @@ export class Room {
         return { ...rest, taken: s.kind === 'bot' || !!t, you: i === seat, host: !!t && t === this.data.hostToken };
       }),
       you: seat,
+      ...(withBoard && this.board ? { board: this.publicBoard() } : {}),
       state: this.data.state ? viewState(this.data.state, seat) : null,
       offers: this.data.offers.filter((o) => seat !== null && (o.from === seat || o.to.includes(seat))),
       chat: this.data.chat.slice(-50),
