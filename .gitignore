@@ -2,3 +2,5 @@ node_modules/
 dist/
 releases/*.zip
 sim/out/
+server-dist/
+data/

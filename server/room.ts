@@ -398,7 +398,22 @@ export class Room {
     }
     const all = offer.to.every((p) => offer.answers[p] !== undefined);
     if (all && this.computerSeat(offer.from)) {
-      // a computer does not haggle with counter-offers: it moves on
+      // a computer looks at the counter-offers it got and takes the first one it likes
+      for (const p of offer.to) {
+        const c = offer.answers[p];
+        if (!c || typeof c === 'string') continue;
+        // the counter is from p's side: p gives c.give and gets c.get
+        if (botAcceptsTrade(this.board!, st, offer.from, p, c.get, c.give, this.mems[offer.from])) {
+          this.closeOffer(offer);
+          try {
+            this.apply({ type: 'playerTrade', partner: p, give: c.get, get: c.give }, offer.from);
+          } catch {
+            this.touch();
+            this.kick();
+          }
+          return;
+        }
+      }
       this.closeOffer(offer);
       this.touch();
       this.kick();

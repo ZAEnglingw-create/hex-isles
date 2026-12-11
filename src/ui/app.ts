@@ -2048,7 +2048,12 @@ export class App {
     const m = this.openModal(`<h3>${this.avatarOf(o.from, 34)} ${esc(from.name)} offers a trade</h3>
       <p>You give ${this.cardList(o.get)} and get ${this.cardList(o.give)}.</p>
       ${canPay ? '' : '<p class="muted small">You do not have those cards.</p>'}
-      <div class="modal-actions"><button class="ghost" id="no">Decline</button><button class="primary" id="yes" ${canPay ? '' : 'disabled'}>Accept</button></div>`);
+      <div class="modal-actions"><button class="ghost" id="no">Decline</button><button class="ghost" id="ctr">Counter-offer…</button><button class="primary" id="yes" ${canPay ? '' : 'disabled'}>Accept</button></div>`);
+    $('#ctr', m).addEventListener('click', () => {
+      this.answeredOffers.add(o.id);
+      this.closeModal();
+      this.openCounterOnline(o);
+    });
     const answer = (a: 'accept' | 'decline') => {
       this.answeredOffers.add(o.id);
       this.closeModal();
@@ -2057,6 +2062,34 @@ export class App {
     };
     $('#yes', m).addEventListener('click', () => answer('accept'));
     $('#no', m).addEventListener('click', () => answer('decline'));
+  }
+
+  /** Answer an offer with my own terms (what I give / what I want). */
+  private openCounterOnline(o: Offer) {
+    const me = this.state.players[this.human];
+    const from = this.state.players[o.from];
+    const m = this.openModal(`<h3>Counter-offer to ${esc(from.name)}</h3>
+      <div class="trade-cols">
+        <div><div class="label">You give</div><div class="picker" id="cg"></div></div>
+        <div><div class="label">You want</div><div class="picker" id="cw"></div></div>
+      </div>
+      <div class="modal-actions"><button class="ghost" id="back">Decline instead</button><button class="primary" id="send" disabled>Send counter-offer</button></div>`);
+    const send = $('#send', m) as HTMLButtonElement;
+    const valid = () => (send.disabled = !(totalCards(give()) > 0 && totalCards(want()) > 0));
+    const give = this.picker($('#cg', m), { max: (r) => me.resources[r], initial: clampTo(o.get, me.resources), onChange: valid });
+    const want = this.picker($('#cw', m), { max: () => 9, initial: o.give, onChange: valid });
+    valid();
+    const code = this.online!.code;
+    $('#back', m).addEventListener('click', () => {
+      this.closeModal();
+      void this.net?.request({ t: 'answer', code, offerId: o.id, answer: 'decline' }).catch(() => {});
+      this.advance();
+    });
+    send.addEventListener('click', () => {
+      this.closeModal();
+      void this.net?.request({ t: 'counter', code, offerId: o.id, give: give(), get: want() }).catch((e: Error) => this.toast(e.message, 'warn'));
+      this.advance();
+    });
   }
 
   /** My offer to the table: answers come in as the others decide. */
