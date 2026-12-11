@@ -70,7 +70,7 @@ number placement, harbors in *official positions* or *anywhere on the coast*, an
 *random* or *in the centre*. The start screen shows a fairness report for the generated map.
 
 **Points to win** can be changed on the start screen: up to 15 with standard pieces, or 18 with
-*Extended pieces*. See `docs/ai-and-scenarios.md` for the simulations behind these limits.
+*Extended pieces* (*Claude's Archipelago*: 20, or 24 with extended pieces). See `docs/ai-and-scenarios.md` for the simulations behind these limits.
 
 ## Computer players
 * **Easy:** heuristic play with lots of randomness. Generous trader, doesn't target the leader.

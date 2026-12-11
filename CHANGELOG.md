@@ -1,6 +1,11 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver15 — Longer archipelago games
+- *Claude's Archipelago* can now be played to **24 points** with *Extended pieces*, or to 20 with standard pieces (other maps: 15 / 18 as before).
+- Tested with 100 bot games per target: every game finished. At 24 points games last about 34 rounds with 3 players and 28 with 4.
+- The start screen's length estimate for this map now follows the measured games.
+
 ## Ver14 — Claude's Archipelago
 - **New Seafarers scenario: *Claude's Archipelago*** (3 or 4 players, 13 VP), an original map designed and playtested by AI.
   - Identical home islands turned around a centre (three slices with 3 players, two halves with 4). Each home island is rich in different goods, because resources are rotated from slice to slice.

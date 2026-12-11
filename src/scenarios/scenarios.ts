@@ -229,6 +229,8 @@ export const SEAFARERS_SCENARIOS: ScenarioDef[] = [
     ...seaStub(13),
     id: 'sf-claude',
     name: "Claude's Archipelago",
+    // every bot game finished up to 20 VP with standard pieces and 24 with extended pieces (sim/vp-test.ts)
+    maxVP: { standard: 20, extended: 24 },
     description: 'Seafarers, designed and playtested by AI: identical home islands turned around a fogged lagoon, each rich in different goods. Explore the fog around the desert crater, settle treasure islets (+2 VP per new island). 13 VP.',
     seafarers: { maps: { 3: CLAUDE_ARCHIPELAGO_3, 4: CLAUDE_ARCHIPELAGO_4 } },
     source: "Original design (docs/claudes-archipelago.md): generated with rotational symmetry, chosen from 400 candidates by thousands of bot games.",
