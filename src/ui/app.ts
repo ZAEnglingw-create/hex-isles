@@ -47,6 +47,9 @@ import { generateMap, type BalanceReport, type DesertMode, type HarborMode, type
 import { SCENARIOS, SEAFARERS_SCENARIOS, getScenario } from '../scenarios/scenarios';
 import { DEV_HELP, DEV_LABEL, devIcon, RESOURCE_COLORS, RESOURCE_LABEL, resourceIconSvg } from './art';
 import { BoardView } from './boardView';
+import { OnlineClient, defaultServer, savedPassword, type ConnState } from './online';
+import type { RoomSummary } from '../net/protocol';
+import type { Offer, RoomView } from '../../server/room';
 import { CHARACTERS, avatarSvg, getCharacter, type Mood } from './avatars';
 import { emptyCareer, loadCareer, recordGame, saveCareer, type Career } from './career';
 import { DATA_SUBFOLDER, folderStatus, linkFolder, reconnectFolder, unlinkFolder, type FolderStatus } from './storage';
@@ -75,7 +78,7 @@ interface Setup {
   name: string;
   color: string; // legacy, unused
   avatar: string; // your comic character
-  opponents: { level: AILevel; skills: BotSkills; personality?: Personality }[];
+  opponents: { level: AILevel; skills: BotSkills; personality?: Personality; online?: boolean }[];
   speed: Speed;
   vpTarget: number | null; // null = scenario default
   extended: boolean; // extra pieces for long games
@@ -89,6 +92,13 @@ const maxVP = (extended: boolean, sc?: { maxVP?: { standard: number; extended: n
   extended ? sc?.maxVP?.extended ?? 18 : sc?.maxVP?.standard ?? 15;
 /** Measured average rounds at each scenario's default target (bot simulations), by player count. */
 const TERRAIN_NAME: Partial<Record<Terrain, string>> = { hills: 'hills', forest: 'a forest', pasture: 'a pasture', fields: 'fields', mountains: 'mountains', desert: 'desert' };
+
+/** A link like https://server/join/HX-4821 fills in the code on the start screen. */
+function joinCodeFromUrl(): string {
+  if (typeof location === 'undefined') return '';
+  const m = /\/join\/(HX-[A-Z2-9]{4})/i.exec(location.pathname) ?? /[?&]join=(HX-[A-Z2-9]{4})/i.exec(location.search);
+  return m ? m[1].toUpperCase() : '';
+}
 
 /** Start-screen skill settings for each computer player. */
 const SKILL_PARTS: [keyof BotSkills, string, string][] = [
@@ -216,6 +226,12 @@ export class App {
   private folder: FolderStatus = { state: 'none' };
   private paused = false;
   private waitUntil = 0; // computer players wait until animations like the dice throw finish
+  // ---- online play ----
+  private net: OnlineClient | null = null;
+  /** the online game on screen (lobby or table), or null for an offline game */
+  private online: { code: string; view: RoomView | null; inGame: boolean; stateKey: string; myOfferId: number | null } | null = null;
+  private answeredOffers = new Set<number>();
+  private seenChat = 0;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -305,7 +321,7 @@ export class App {
             <div class="chars">${CHARACTERS.map(
               (c) => `<button class="char ${c.id === s.avatar ? 'sel' : ''}" data-a="${c.id}" title="${esc(c.title)}">${avatarSvg(c.id, 52)}<span>${esc(c.title)}</span></button>`,
             ).join('')}</div>
-            <h2>Computer opponents</h2>
+            <h2>Opponents</h2>
             <div class="seg" id="oppcount"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
             <div id="opps"></div>
             <h2>Game speed</h2>
@@ -319,6 +335,17 @@ export class App {
           </section>
         </div>
         <div class="career-summary" id="career-summary"></div>
+        <section class="online-panel">
+          <h2>🌍 Play online with family</h2>
+          <p class="muted small">Needs the Hex Isles game server. To invite family, set opponents to <b>Person (online)</b> above, then <b>Create online game</b> and share the code. To join, type the code you were given.</p>
+          <div class="row online-row"><input id="osrv" placeholder="Server address, e.g. hexisles.example.com" value="${esc(defaultServer())}" aria-label="Server address">
+            <input id="opw" type="password" placeholder="Family password (if any)" value="${esc(savedPassword())}" aria-label="Family password"></div>
+          <div class="row online-row"><button class="primary" id="ocreate">Create online game</button>
+            <input id="ocode" placeholder="Code, e.g. HX-4821" maxlength="8" aria-label="Game code" value="${esc(joinCodeFromUrl())}"><button id="ojoin">Join</button>
+            <button class="ghost" id="omine">My online games</button></div>
+          <div id="omsg" class="muted small"></div>
+          <div id="olist"></div>
+        </section>
         <div class="start-actions">
           <button class="ghost" id="load">Load game…</button>
           ${save ? `<button class="ghost" id="resume">Resume last game</button>` : ''}
@@ -347,7 +374,12 @@ export class App {
       });
       $('#opps', el).innerHTML = s.opponents
         .map(
-          (o, i) => `<div class="opp">${avatarSvg(this.botChar(i).id, 34)}<b>${this.botChar(i).name}</b>
+          (o, i) => o.online
+            ? `<div class="opp">${avatarSvg(this.botChar(i).id, 34)}<b>Family</b>
+          <select data-i="${i}" data-k="kind"><option value="bot">Computer</option><option value="person" selected>Person (online)</option></select>
+          <span class="muted small">joins an online game with its code</span></div>`
+            : `<div class="opp">${avatarSvg(this.botChar(i).id, 34)}<b>${this.botChar(i).name}</b>
+          <select data-i="${i}" data-k="kind"><option value="bot" selected>Computer</option><option value="person">Person (online)</option></select>
           <select data-i="${i}" data-k="level">${(['easy', 'medium', 'hard'] as AILevel[]).map((l) => `<option ${o.level === l ? 'selected' : ''} value="${l}">${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}</select>
           <div class="skills">${SKILL_PARTS.map(([k, label, tip]) => `<label class="skill" title="${tip}"><span>${label}</span><select data-i="${i}" data-k="${k}">${SKILL_TIERS.map(([t, name]) => `<option ${o.skills[k] === t ? 'selected' : ''} value="${t}">${name}</option>`).join('')}</select></label>`).join('')}</div></div>`,
         )
@@ -449,6 +481,11 @@ export class App {
     $('#opps', el).addEventListener('change', (e) => {
       const t = e.target as HTMLSelectElement;
       const o = s.opponents[Number(t.dataset.i)];
+      if (t.dataset.k === 'kind') {
+        o.online = t.value === 'person';
+        renderOpps();
+        return;
+      }
       if (t.dataset.k === 'level') o.level = t.value as AILevel;
       else o.skills[t.dataset.k as keyof BotSkills] = t.value as SkillTier;
     });
@@ -465,8 +502,72 @@ export class App {
     });
     $('#go', el).addEventListener('click', () => {
       s.name = ($('#pname', el) as HTMLInputElement).value.trim() || 'You';
+      if (s.opponents.some((o) => o.online)) {
+        $('#omsg', el).textContent = 'Some opponents are set to Person (online): use Create online game below, or set them back to Computer.';
+        $('#omsg', el).scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      this.online = null;
       safeSet(SETUP_KEY, JSON.stringify({ ...s, seed: undefined }));
       this.startGame(null);
+    });
+    const omsg = $('#omsg', el);
+    const onlineArgs = () => {
+      s.name = ($('#pname', el) as HTMLInputElement).value.trim() || 'You';
+      safeSet(SETUP_KEY, JSON.stringify({ ...s, seed: undefined }));
+      const server = ($('#osrv', el) as HTMLInputElement).value.trim();
+      if (!server) throw new Error('Type the address of the game server first.');
+      return { server, password: ($('#opw', el) as HTMLInputElement).value };
+    };
+    const busy = (b: boolean, text = '') => {
+      el.querySelectorAll<HTMLButtonElement>('#ocreate, #ojoin, #omine').forEach((x) => (x.disabled = b));
+      omsg.textContent = text;
+    };
+    $('#ocreate', el).addEventListener('click', async () => {
+      try {
+        const a = onlineArgs();
+        if (!s.opponents.some((o) => o.online)) throw new Error('Set at least one opponent to Person (online), so family can join.');
+        busy(true, 'Connecting…');
+        await this.createOnline(a.server, a.password);
+      } catch (e) {
+        busy(false, (e as Error).message);
+      }
+    });
+    $('#ojoin', el).addEventListener('click', async () => {
+      try {
+        const a = onlineArgs();
+        const code = ($('#ocode', el) as HTMLInputElement).value;
+        if (!/^\s*(HX-?)?[A-Z2-9]{4}\s*$/i.test(code)) throw new Error('A game code looks like HX-4821.');
+        busy(true, 'Connecting…');
+        await this.joinOnline(a.server, a.password, code);
+      } catch (e) {
+        this.online = null;
+        busy(false, (e as Error).message);
+      }
+    });
+    $('#omine', el).addEventListener('click', async () => {
+      try {
+        const a = onlineArgs();
+        busy(true, 'Connecting…');
+        const c = await this.connectOnline(a.server, a.password);
+        const rooms = (await c.request({ t: 'myRooms' })) as RoomSummary[];
+        busy(false, rooms.length ? '' : 'You have no online games on this server yet.');
+        $('#olist', el).innerHTML = rooms
+          .map(
+            (r) => `<div class="oroom"><b>${esc(r.code)}</b> ${esc(r.scenario)} · ${r.status === 'lobby' ? 'waiting to start' : r.status === 'playing' ? (r.yourTurn ? '<b>your turn</b>' : 'playing') : 'finished'}
+            <span class="muted small">${r.players.map((p) => esc(p.taken ? p.name : 'open seat')).join(', ')}</span>
+            <button class="small-btn" data-open="${esc(r.code)}">Open</button></div>`,
+          )
+          .join('');
+        $('#olist', el).querySelectorAll<HTMLElement>('[data-open]').forEach((b) =>
+          b.addEventListener('click', () => {
+            busy(true, 'Opening…');
+            this.joinOnline(a.server, a.password, b.dataset.open!, true).catch((e: Error) => busy(false, e.message));
+          }),
+        );
+      } catch (e) {
+        busy(false, (e as Error).message);
+      }
     });
     $('#load', el).addEventListener('click', () => this.openLoad());
     this.renderCareerSummary();
@@ -593,6 +694,7 @@ export class App {
   // Game screen
   // ---------------------------------------------------------------------------------------------
   private startGame(saved: GameState | null, savedBoard?: Board) {
+    this.online = null; // an offline game
     const s = this.setup;
     const sc = getScenario(s.scenarioId);
     const gen = generateMap(sc, s.seed, s.mode, { harbors: s.harbors, desert: s.desert, players: s.opponents.length + 1 });
@@ -666,6 +768,15 @@ export class App {
     $('#pause').addEventListener('click', () => this.togglePause());
     this.applySpeed();
     $('#costs').addEventListener('click', () => this.openCosts());
+    if (this.online) {
+      // online: the server saves and runs the computer players; chat instead
+      $('#savebtn').hidden = true;
+      $('#pause').hidden = true;
+      const chat = h(`<button class="ghost small-btn" id="chatbtn" title="Chat with the table">Chat</button>`);
+      $('#statsbtn').before(chat);
+      chat.addEventListener('click', () => this.openChat());
+      $('.title', el).appendChild(h(`<span class="conn" id="conn"></span>`));
+    }
     this.renderDice(null);
   }
 
@@ -710,12 +821,18 @@ export class App {
   }
 
   private save() {
+    if (this.online) return; // the server keeps online games
     if (this.state.phase === 'gameOver') safeSet(SAVE_KEY, null);
     else safeSet(SAVE_KEY, JSON.stringify({ setup: this.setup, state: { ...this.state, events: [] } } satisfies SaveGame));
   }
 
   /** Apply an action, play its animations and continue the game loop. */
   private dispatch(action: Action, actor?: number): boolean {
+    if (this.online) {
+      // online: the server applies the move and sends everyone the new state
+      void this.net?.request({ t: 'act', code: this.online.code, action }).catch((e: Error) => this.toast(e.message, 'warn'));
+      return true;
+    }
     try {
       this.state = applyAction(this.board, this.state, action, actor);
     } catch (e) {
@@ -744,6 +861,10 @@ export class App {
       return;
     }
     if (this.busy) return;
+    if (this.online) {
+      this.advanceOnline();
+      return;
+    }
     if (this.paused && st.players[st.current].isAI) {
       $('#status').innerHTML = `<span class="paused-tag">Paused</span> press Resume (or P) to continue`;
       return;
@@ -916,7 +1037,7 @@ export class App {
         const vp = publicVP(st, p.id);
         const hidden = isMe ? hiddenVP(st, p.id) : 0;
         const active = st.current === p.id && st.phase !== 'gameOver';
-        const role = p.isAI ? `${cap(p.level ?? 'medium')} · ${skillTag(skillsOf(p))}` : 'You';
+        const role = isMe ? 'You' : p.isAI ? `${cap(p.level ?? 'medium')} · ${skillTag(skillsOf(p))}` : 'Online player';
         const badges = [
           st.longestRoadOwner === p.id ? `<span class="badge">Longest Road</span>` : '',
           st.largestArmyOwner === p.id ? `<span class="badge">Largest Army</span>` : '',
@@ -1536,6 +1657,7 @@ export class App {
     const bankBtn = $('#bank', m) as HTMLButtonElement;
     const askBtn = $('#ask', m) as HTMLButtonElement;
     const quoteBtn = $('#quote', m) as HTMLButtonElement;
+    if (this.online) quoteBtn.hidden = true; // online, other players' hands are secret
     const bankPlan = (): { give: Resource; get: Resource; count: number }[] | null => {
       // bank trade: each "get" card must be paid by `ratio` identical cards of one give resource
       const g = give();
@@ -1569,6 +1691,21 @@ export class App {
       const plan = bankPlan();
       if (!plan) return;
       this.closeModal();
+      if (this.online) {
+        // one bank trade after the other, each confirmed by the server
+        const code = this.online.code;
+        void (async () => {
+          for (const p of plan) {
+            try {
+              await this.net!.request({ t: 'act', code, action: { type: 'bankTrade', give: p.give, get: p.get, count: p.count } });
+            } catch (e) {
+              this.toast((e as Error).message, 'warn');
+              break;
+            }
+          }
+        })();
+        return;
+      }
       for (const p of plan) {
         try {
           this.state = applyAction(this.board, this.state, { type: 'bankTrade', give: p.give, get: p.get, count: p.count });
@@ -1618,6 +1755,19 @@ export class App {
     askBtn.addEventListener('click', () => {
       const g = { ...give() };
       const w = { ...get() };
+      if (this.online) {
+        const to = this.state.players.filter((p) => p.id !== this.human).map((p) => p.id);
+        const code = this.online.code;
+        this.net!.request({ t: 'offer', code, give: g, get: w, to })
+          .then((d) => {
+            if (!this.online) return;
+            this.online.myOfferId = (d as { offerId: number }).offerId;
+            this.closeModal();
+            this.openMyOffer();
+          })
+          .catch((e: Error) => this.toast(e.message, 'warn'));
+        return;
+      }
       out.innerHTML = '';
       for (const p of this.state.players) {
         if (p.id === this.human) continue;
@@ -1735,6 +1885,295 @@ export class App {
         });
       };
       showOffer(give, get, 'offers a trade');
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Online play (server/): lobby, table fed by the server, offers between people, chat
+  // ---------------------------------------------------------------------------------------------
+
+  /** Connect to the game server (or reuse the open connection). */
+  private async connectOnline(server: string, password: string): Promise<OnlineClient> {
+    const ch = getCharacter(this.setup.avatar);
+    if (this.net && this.net.server === server && this.net.state === 'online') return this.net;
+    this.net?.close();
+    const c = new OnlineClient(server, { name: this.setup.name, avatar: ch.id, password });
+    c.onRoom = (v) => this.onRoomView(v as RoomView);
+    c.onState = (st) => this.renderConn(st);
+    c.onError = (e) => this.toast(e, 'warn');
+    this.net = c;
+    await c.connect();
+    return c;
+  }
+
+  private renderConn(st: ConnState) {
+    const el = document.getElementById('conn');
+    if (!el) return;
+    el.className = `conn ${st}`;
+    el.textContent = st === 'online' ? '● online' : st === 'connecting' ? '● connecting…' : '● offline – reconnecting';
+  }
+
+  /** Create an online game from the start-screen choices; opponents marked "Person" are open seats. */
+  private async createOnline(server: string, password: string) {
+    const s = this.setup;
+    const c = await this.connectOnline(server, password);
+    const seats = [
+      { kind: 'human' as const },
+      ...s.opponents.map((o, i) =>
+        o.online ? { kind: 'human' as const } : { kind: 'bot' as const, level: o.level, skills: { ...o.skills }, avatar: this.botChar(i).id, name: this.botChar(i).name },
+      ),
+    ];
+    const settings = { scenarioId: s.scenarioId, mode: s.mode, harbors: s.harbors, desert: s.desert, vpTarget: s.vpTarget, extended: s.extended };
+    this.online = { code: '', view: null, inGame: false, stateKey: '', myOfferId: null };
+    const { code } = (await c.request({ t: 'createRoom', settings, seats })) as { code: string };
+    this.online.code = code;
+    c.watching.add(code);
+    if (this.online.view?.code === code) this.onRoomView(this.online.view);
+  }
+
+  private async joinOnline(server: string, password: string, code: string, watchOnly = false) {
+    const c = await this.connectOnline(server, password);
+    const clean = code.trim().toUpperCase().replace(/^HX-?/, 'HX-');
+    this.online = { code: clean, view: null, inGame: false, stateKey: '', myOfferId: null };
+    c.watching.add(clean);
+    await c.request(watchOnly ? { t: 'watchRoom', code: clean } : { t: 'joinRoom', code: clean });
+  }
+
+  private onRoomView(v: RoomView) {
+    if (!this.online || (this.online.code && v.code !== this.online.code)) return;
+    if (!this.online.code) this.online.code = v.code;
+    const prev = this.online.view;
+    this.online.view = v;
+    // chat from others pops up as a message
+    const lastChat = v.chat.at(-1);
+    if (lastChat && lastChat.at > this.seenChat) {
+      if (prev && lastChat.seat !== v.you && this.online.inGame) this.toast(`${lastChat.seat === null ? 'Note' : v.seats[lastChat.seat]?.name ?? '?'}: ${lastChat.text}`);
+      this.seenChat = lastChat.at;
+    }
+    if (v.status === 'lobby') {
+      this.online.inGame = false;
+      this.showLobby(v);
+      return;
+    }
+    if (!v.state) return;
+    if (v.board) this.onlineBoard = v.board;
+    if (!this.online.inGame) {
+      if (!this.onlineBoard) {
+        // the board comes with the first view of a running game; ask again if we missed it
+        void this.net?.request({ t: 'watchRoom', code: v.code }).catch(() => {});
+        return;
+      }
+      this.enterOnlineGame(v);
+      return;
+    }
+    this.updateOnlineGame(v);
+  }
+
+  private onlineBoard: Board | null = null;
+
+  private enterOnlineGame(v: RoomView) {
+    this.stopAI();
+    this.closeModal();
+    this.board = this.onlineBoard!;
+    this.state = v.state!;
+    syncFog(this.board, this.state);
+    this.human = v.you ?? 0;
+    this.gameGen++;
+    this.mode = 'none';
+    this.lastLogLen = 0;
+    this.online!.inGame = true;
+    this.online!.stateKey = JSON.stringify(this.state);
+    this.answeredOffers.clear();
+    if (this.state.turn === 0) {
+      this.career.gamesStarted++;
+      void this.persistCareer();
+    }
+    this.buildGameScreen();
+    this.renderConn(this.net?.state ?? 'offline');
+    this.view.sync(this.state, false);
+    this.advance();
+  }
+
+  private updateOnlineGame(v: RoomView) {
+    const key = JSON.stringify(v.state);
+    const changed = key !== this.online!.stateKey;
+    this.online!.stateKey = key;
+    this.state = v.state!;
+    syncFog(this.board, this.state);
+    if (changed) {
+      this.playEvents(this.state.events);
+      this.view.sync(this.state);
+    }
+    // my open offer: refresh its window, or close it when it is over
+    const my = this.online!.myOfferId;
+    if (my !== null && !v.offers.some((o) => o.id === my)) {
+      this.online!.myOfferId = null;
+      if (document.getElementById('myoffer')) this.closeModal();
+    } else if (my !== null) this.renderMyOffer();
+    this.advance();
+  }
+
+  /** Online: no computer moves here (the server plays them); just the prompts that are mine. */
+  private advanceOnline() {
+    const st = this.state;
+    const v = this.online!.view;
+    const me = this.human;
+    if (v && v.you !== null) {
+      const incoming = v.offers.find((o) => o.to.includes(me) && o.answers[me] === undefined && !this.answeredOffers.has(o.id));
+      if (incoming) this.openIncomingOffer(incoming);
+    }
+    if (st.phase === 'gold') {
+      if (st.pendingGold?.[me] !== undefined) this.openGold();
+      return;
+    }
+    if (st.phase === 'discard') {
+      if (st.pendingDiscards[me] !== undefined) this.openDiscard();
+      return;
+    }
+    if (st.current !== me) return;
+    if (st.phase === 'steal') this.openSteal();
+    if (st.phase !== 'main') {
+      this.mode = 'none';
+      this.moveFrom = null;
+    }
+    if (st.phase !== 'setupRoad' && st.phase !== 'roadBuilding') this.placeAsShip = false;
+    this.renderHighlights();
+  }
+
+  /** Another player (person or computer) offers me a trade. */
+  private openIncomingOffer(o: Offer) {
+    if (this.modalOpen) return;
+    const from = this.state.players[o.from];
+    const canPay = this.humanCanPay(o.get);
+    const m = this.openModal(`<h3>${this.avatarOf(o.from, 34)} ${esc(from.name)} offers a trade</h3>
+      <p>You give ${this.cardList(o.get)} and get ${this.cardList(o.give)}.</p>
+      ${canPay ? '' : '<p class="muted small">You do not have those cards.</p>'}
+      <div class="modal-actions"><button class="ghost" id="no">Decline</button><button class="primary" id="yes" ${canPay ? '' : 'disabled'}>Accept</button></div>`);
+    const answer = (a: 'accept' | 'decline') => {
+      this.answeredOffers.add(o.id);
+      this.closeModal();
+      void this.net?.request({ t: 'answer', code: this.online!.code, offerId: o.id, answer: a }).catch((e: Error) => this.toast(e.message, 'warn'));
+      this.advance();
+    };
+    $('#yes', m).addEventListener('click', () => answer('accept'));
+    $('#no', m).addEventListener('click', () => answer('decline'));
+  }
+
+  /** My offer to the table: answers come in as the others decide. */
+  private openMyOffer() {
+    this.openModal(`<div id="myoffer"></div>`);
+    this.renderMyOffer();
+  }
+
+  private renderMyOffer() {
+    const box = document.getElementById('myoffer');
+    const v = this.online?.view;
+    const o = v?.offers.find((x) => x.id === this.online?.myOfferId);
+    if (!box || !o) return;
+    const rows = o.to
+      .map((p) => {
+        const a = o.answers[p];
+        const who = `${this.avatarOf(p, 30)}<b>${esc(this.state.players[p].name)}</b>`;
+        if (a === undefined) return `<div class="resp">${who}<span class="muted">thinking…</span></div>`;
+        if (a === 'accept') return `<div class="resp">${who}<span class="yes">accepts</span></div>`;
+        if (a === 'decline') return `<div class="resp">${who}<span class="no">declines</span></div>`;
+        const ok = this.humanCanPay(a.get);
+        return `<div class="resp">${who}<span class="counter">counter-offer: you give ${this.cardList(a.get)} for ${this.cardList(a.give)}</span>
+          <button class="small-btn primary" data-take="${p}" ${ok ? '' : 'disabled title="You do not have those cards"'}>Accept</button></div>`;
+      })
+      .join('');
+    box.innerHTML = `<h3>Your offer</h3><p>You give ${this.cardList(o.give)} for ${this.cardList(o.get)}.</p>${rows}
+      <div class="modal-actions"><button class="ghost" id="cancel">Withdraw offer</button></div>`;
+    box.querySelectorAll<HTMLElement>('[data-take]').forEach((b) =>
+      b.addEventListener('click', () => {
+        void this.net?.request({ t: 'takeCounter', code: this.online!.code, offerId: o.id, from: Number(b.dataset.take) }).catch((e: Error) => this.toast(e.message, 'warn'));
+      }),
+    );
+    $('#cancel', box).addEventListener('click', () => {
+      void this.net?.request({ t: 'cancelOffer', code: this.online!.code, offerId: o.id }).catch(() => {});
+      this.online!.myOfferId = null;
+      this.closeModal();
+      this.advance();
+    });
+  }
+
+  private openChat() {
+    const v = this.online?.view;
+    if (!v) return;
+    const lines = v.chat
+      .map((c) => `<div class="chat-line"><b>${c.seat === null ? 'Note' : esc(v.seats[c.seat]?.name ?? '?')}</b> ${esc(c.text)}</div>`)
+      .join('');
+    const m = this.openModal(`<h3>Chat</h3><div class="chat-box">${lines || '<span class="muted">No messages yet.</span>'}</div>
+      <div class="row"><input id="chatin" maxlength="300" placeholder="Write a message…"><button class="primary" id="send">Send</button></div>
+      <div class="modal-actions"><button class="ghost" id="close">Close</button></div>`, true);
+    const inp = $('#chatin', m) as HTMLInputElement;
+    const sendIt = () => {
+      const t = inp.value.trim();
+      if (!t) return;
+      void this.net?.request({ t: 'chat', code: this.online!.code, text: t }).catch((e: Error) => this.toast(e.message, 'warn'));
+      this.closeModal();
+    };
+    $('#send', m).addEventListener('click', sendIt);
+    inp.addEventListener('keydown', (e) => e.key === 'Enter' && sendIt());
+    $('#close', m).addEventListener('click', () => this.closeModal());
+    inp.focus();
+  }
+
+  /** The waiting room: share the code, see who has joined, chat; the host starts the game. */
+  private showLobby(v: RoomView) {
+    this.stopAI();
+    const keep = (document.getElementById('lchat') as HTMLInputElement | null)?.value ?? '';
+    const sc = getScenario(v.settings.scenarioId);
+    const host = v.seats.find((x) => x.host);
+    const iAmHost = !!v.seats[v.you ?? -1]?.host;
+    const open = v.seats.filter((x) => !x.taken).length;
+    const link = /^https?:$/.test(location.protocol) ? `${location.origin}/join/${v.code}` : '';
+    const vp = Math.min(v.settings.extended ? sc.maxVP?.extended ?? 18 : sc.maxVP?.standard ?? 15, v.settings.vpTarget ?? sc.vpToWin);
+    this.root.innerHTML = '';
+    const el = h(`<div class="start"><div class="start-card lobby">
+      <h1>Online game <span class="code">${esc(v.code)}</span> <span class="conn" id="conn"></span></h1>
+      <p>Share the code <b>${esc(v.code)}</b> with your family${link ? ` or send them this link: <a href="${esc(link)}">${esc(link)}</a>` : ''}. They choose a character, then press <b>Join</b> under <i>Play online</i>.</p>
+      <p class="muted">${esc(sc.name)} · first to ${vp} VP${host ? ` · host: ${esc(host.name)}` : ''}</p>
+      <div class="lobby-seats">${v.seats
+        .map(
+          (x) => `<div class="lobby-seat ${x.you ? 'me' : ''}" style="--pc:${x.color}">${x.avatar ? avatarSvg(x.avatar, 38) : ''}<b>${esc(x.kind === 'bot' || x.taken ? x.name : 'Open seat')}</b>
+            <span class="muted small">${x.kind === 'bot' ? `Computer · ${cap(x.level ?? 'medium')}` : x.taken ? `Player${x.you ? ' (you)' : ''}${x.host ? ' · host' : ''}` : 'waiting for a family member…'}</span></div>`,
+        )
+        .join('')}</div>
+      <h2>Chat</h2>
+      <div class="chat-box">${v.chat.map((c) => `<div class="chat-line"><b>${c.seat === null ? 'Note' : esc(v.seats[c.seat]?.name ?? '?')}</b> ${esc(c.text)}</div>`).join('') || '<span class="muted">No messages yet.</span>'}</div>
+      <div class="row"><input id="lchat" maxlength="300" placeholder="Say hello…"><button id="lsend">Send</button></div>
+      <div class="start-actions">
+        <button class="ghost" id="lback">Back to start</button>
+        ${!iAmHost && v.you !== null ? `<button class="ghost" id="lleave">Give up my seat</button>` : ''}
+        ${iAmHost ? `<button class="primary" id="lstart" ${open ? 'disabled' : ''}>${open ? `Waiting for ${open} player${open > 1 ? 's' : ''}…` : 'Start game'}</button>` : `<span class="muted">The host starts the game when everyone is here.</span>`}
+      </div>
+    </div></div>`);
+    this.root.appendChild(el);
+    this.renderConn(this.net?.state ?? 'offline');
+    const inp = $('#lchat', el) as HTMLInputElement;
+    inp.value = keep;
+    const box = el.querySelector('.chat-box');
+    if (box) box.scrollTop = box.scrollHeight;
+    const sendIt = () => {
+      const t = inp.value.trim();
+      if (!t) return;
+      inp.value = '';
+      void this.net?.request({ t: 'chat', code: v.code, text: t }).catch(() => {});
+    };
+    $('#lsend', el).addEventListener('click', sendIt);
+    inp.addEventListener('keydown', (e) => e.key === 'Enter' && sendIt());
+    $('#lback', el).addEventListener('click', () => {
+      this.online = null;
+      this.showStart();
+    });
+    document.getElementById('lleave')?.addEventListener('click', () => {
+      void this.net?.request({ t: 'leaveRoom', code: v.code }).catch(() => {});
+      this.online = null;
+      this.showStart();
+    });
+    document.getElementById('lstart')?.addEventListener('click', () => {
+      void this.net?.request({ t: 'start', code: v.code }).catch((e: Error) => alert(e.message));
     });
   }
 
@@ -1883,6 +2322,10 @@ export class App {
   }
 
   private openMenu() {
+    if (this.online) {
+      this.openOnlineMenu();
+      return;
+    }
     const m = this.openModal(`<h3>Menu</h3>
       <div class="menu-list">
         <div class="row">Speed: ${speedSlider('menuspeed', this.setup.speed)}</div>
@@ -1909,6 +2352,41 @@ export class App {
     $('#ok', m).addEventListener('click', () => this.closeModal());
   }
 
+  private openOnlineMenu() {
+    const v = this.online!.view;
+    const meSeat = v?.seats[v.you ?? -1];
+    const iAmHost = !!meSeat?.host;
+    const others = (v?.seats ?? []).map((x, i) => ({ x, i })).filter(({ x, i }) => x.kind === 'human' && i !== v?.you);
+    const m = this.openModal(`<h3>Menu · online game ${esc(this.online!.code)}</h3>
+      <div class="menu-list">
+        <div class="row">Animation speed: ${speedSlider('menuspeed', this.setup.speed)}</div>
+        <button id="auto">${meSeat?.autoplay ? 'Take over again (stop the computer playing for me)' : 'Let the computer play for me while I am away'}</button>
+        ${iAmHost ? others.map(({ x, i }) => `<button data-bot="${i}">Hand ${esc(x.name)}'s seat to the computer for the rest of the game</button>`).join('') : ''}
+        <button id="new">Back to the start screen (the game goes on; open it again from My online games)</button>
+      </div>
+      <div class="modal-actions"><button class="primary" id="ok">Back to game</button></div>`, true);
+    const ms = $('#menuspeed', m) as HTMLInputElement;
+    ms.addEventListener('input', () => this.setSpeed(Number(ms.value)));
+    const code = this.online!.code;
+    $('#auto', m).addEventListener('click', () => {
+      void this.net?.request({ t: 'autoplay', code, on: !meSeat?.autoplay }).catch((e: Error) => this.toast(e.message, 'warn'));
+      this.closeModal();
+    });
+    m.querySelectorAll<HTMLElement>('[data-bot]').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (!confirm('The computer will play this seat until the end of the game. Continue?')) return;
+        void this.net?.request({ t: 'replaceWithBot', code, seat: Number(b.dataset.bot) }).catch((e: Error) => this.toast(e.message, 'warn'));
+        this.closeModal();
+      }),
+    );
+    $('#new', m).addEventListener('click', () => {
+      this.closeModal();
+      this.online = null;
+      this.showStart();
+    });
+    $('#ok', m).addEventListener('click', () => this.closeModal());
+  }
+
   private showGameOver() {
     const st = this.state;
     const w = st.players[st.winner!];
@@ -1927,6 +2405,7 @@ export class App {
     $('#gstats', m).addEventListener('click', () => this.openStats('game'));
     $('#again', m).addEventListener('click', () => {
       this.closeModal();
+      this.online = null;
       this.setup.seed = randomSeed();
       this.showStart();
     });

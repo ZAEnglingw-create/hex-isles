@@ -290,7 +290,9 @@ export function totalVP(state: GameState, pid: number): number {
 }
 
 export function handSize(p: Player): number {
-  return totalCards(p.resources);
+  // online, other players' cards arrive as a count only (see server/room.ts viewState)
+  const count = (p as Player & { cardCount?: number }).cardCount;
+  return count ?? totalCards(p.resources);
 }
 
 /** Dev cards playable now (one per turn, not bought this turn, VP cards are passive). */

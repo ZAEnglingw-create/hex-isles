@@ -8,7 +8,8 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "sim": "tsx sim/simulate.ts",
-    "server:dev": "tsx server/index.ts"
+    "server:dev": "tsx server/index.ts",
+    "build:web": "vite build"
   },
   "devDependencies": {
     "@types/node": "^22.9.0",

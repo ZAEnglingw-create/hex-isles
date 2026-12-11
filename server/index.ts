@@ -4,7 +4,7 @@
 // Environment:
 //   PORT             port to listen on (default 8080)
 //   DATA_DIR         folder for saved games (default ./data)
-//   STATIC_DIR       folder with the built browser client (default ./dist-web)
+//   STATIC_DIR       folder with the built browser client (default ./dist, from npm run build:web)
 //   FAMILY_PASSWORD  if set, needed to play (keeps strangers out of a public server)
 //   BOT_DELAY_MS     pause before each computer move (default 900)
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -90,7 +90,7 @@ function makeSeats(specs: SeatSpec[], host: Conn): Seat[] {
 export function startServer(opts: ServerOptions = {}): Promise<{ server: Server; port: number; store: RoomStore; close: () => Promise<void> }> {
   const log = opts.log ?? ((m: string) => console.log(m));
   const store = new RoomStore(opts.dataDir === undefined ? resolve('data') : opts.dataDir);
-  const staticDir = opts.staticDir === undefined ? resolve('dist-web') : opts.staticDir;
+  const staticDir = opts.staticDir === undefined ? resolve('dist') : opts.staticDir;
   const password = opts.password ?? '';
   const conns = new Set<Conn>();
 
@@ -331,7 +331,7 @@ if (isMain) {
   startServer({
     port: Number(env.PORT ?? 8080),
     dataDir: resolve(env.DATA_DIR ?? 'data'),
-    staticDir: resolve(env.STATIC_DIR ?? 'dist-web'),
+    staticDir: resolve(env.STATIC_DIR ?? 'dist'),
     password: env.FAMILY_PASSWORD ?? '',
     botDelayMs: env.BOT_DELAY_MS ? Number(env.BOT_DELAY_MS) : undefined,
   }).then(({ close }) => {
