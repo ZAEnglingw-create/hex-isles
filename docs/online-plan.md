@@ -1,0 +1,64 @@
+# Online play — build plan (Option 4: a real game server)
+
+**Goal (from the user):** family members around the world play Hex Isles together over the
+internet: humans and computer players at one table, games that survive disconnects and server
+restarts. The user is arranging hosting; we deliver a server that runs anywhere (a Node.js
+process or a Docker container) plus the browser client. The offline single-file game must keep
+working exactly as before.
+
+**Working mode:** autonomous. A scheduled check-in resumes this session; each run reads this
+file, does the next unchecked step, runs the checks, commits and pushes, and ticks the box here.
+Keep every commit green (`npx tsc -p .`, `npx vitest run`).
+
+## Architecture
+- **Authoritative server.** `server/` runs the existing pure engine (`src/engine`) and bots
+  (`src/ai`). Clients never apply rules themselves online; they send actions and receive state.
+  The engine already throws on illegal actions, so the server validates by applying.
+- **Hidden information.** Each player receives a *view* of the state. Other players' cards
+  become counts, dev cards are hidden (VP cards too), and the dev deck, fog stack and RNG state
+  are never sent. The RNG matters: it would predict dice and cards.
+- **Transport.** WebSocket (`ws` package) for play, plain HTTP for the client files and
+  `/api/health`. JSON messages defined in `src/net/protocol.ts`, shared by client and server.
+- **Identity.** No passwords at first: a random player token kept in the browser, plus a display
+  name and avatar. Optional `FAMILY_PASSWORD` (server environment variable) is required to create or
+  join rooms, so a public server is not open to strangers.
+- **Rooms.** A host creates a room (scenario, points, seats: human / computer with level and
+  skills) and gets a short code (e.g. `HX-4821`) to share. Others join with the code; the host
+  starts. Seats are claimed by token, so a player can close the browser and come back.
+- **Persistence.** Every room is saved as JSON in `DATA_DIR` after each action; on start the
+  server loads all rooms, so games resume after a restart or deploy.
+- **Bots on the server** take their turns with short delays. Trades between humans are offers
+  the other human answers in their own browser; offers to bots use the existing bot logic.
+- **Client.** The same app. The game screen talks to a *driver*: `LocalDriver` (today's
+  behaviour, offline file) or `OnlineDriver` (WebSocket). The start screen gets an **Online**
+  section: name, create room, join with code, my open games.
+
+## Milestones
+- [ ] **M1 Server core (no network).** `server/room.ts`: Room with seats, start, apply action
+  per seat with actor checks, bot driver (injectable clock for tests), discard/gold/steal for
+  humans, trade offers between humans and bots, per-player view filter, JSON save/load.
+  Unit tests: a full game with 2 scripted "humans" + 1 bot finishes; views never leak hands,
+  dev cards, deck, fog stack or RNG; illegal actions are refused; save → load → continue.
+- [ ] **M2 Network.** `server/index.ts`: HTTP (static client + `/api/health`) and WebSocket.
+  `src/net/protocol.ts` message types. Integration test with real sockets: create room, join,
+  start, play to the end with scripted clients; reconnect mid-game with the same token.
+- [ ] **M3 Lobby & identity.** Tokens, names, avatars; create/join by code; list my rooms;
+  host settings and seat changes before start; replace a missing player by a bot; chat;
+  `FAMILY_PASSWORD`; input validation and message size/rate limits.
+- [ ] **M4 Client online mode.** Driver refactor of `src/ui/app.ts` (offline behaviour unchanged,
+  checked by the existing browser playthrough); Online section on the start screen; lobby
+  screen; game screen fed by server views; offers between humans; connection indicator and
+  automatic reconnect; whose-turn display for remote players.
+- [ ] **M5 Hardening.** Server restart resumes rooms; idle/abandoned rooms expire (e.g. 30 days);
+  turn reminder text ("waiting for Anna"); optional "computer plays for me when I am away";
+  end-of-game stats per player; security review of the message handlers.
+- [ ] **M6 Hosting kit.** `npm run build:server`, `npm start`, `Dockerfile`, `docs/hosting.md`
+  with step-by-step guides (Render, Fly.io, Railway, a small VPS), environment variables, HTTPS
+  note, backups of `DATA_DIR`.
+- [ ] **M7 Release Ver16.** Playwright end-to-end: two browsers (two humans) + a bot play a full
+  online game against a locally started server. All usual release checks. Offline
+  `releases/HexIsles.Ver16.html` still works. CHANGELOG, README, next-steps; push.
+
+## Progress log
+(Newest last. One line per run: date, what was done, what is next.)
+- 2026-12-11: plan written; scheduled check-in every 6 hours created (Hex Isles online build: continue). Starting M1.
