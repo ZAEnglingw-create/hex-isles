@@ -1,6 +1,6 @@
 # Where we left off (handover)
 
-**Last released version:** Ver20 (`releases/HexIsles.Ver20.html`): pieces-left badges on the build buttons. Ver19: darkened robber/pirate tiles, flat number discs. Ver18: bigger number discs. Ver17: campaign (src/ui/campaign.ts), two dice engines (src/engine/dice.ts), blindfolded bots. Ver16: online play (server/, docs/hosting.md). Only the five newest release files are kept in releases/.
+**Last released version:** Ver21 (`releases/HexIsles.Ver21.html`): undo of building moves within your turn (src/engine/undo.ts, offline and online). Ver20: pieces-left badges, ships along the edges, Exit button. Ver19: darkened robber/pirate tiles. Ver17: campaign, two dice engines, blindfolded bots. Ver16: online play (server/, docs/hosting.md). Only the five newest release files are kept in releases/.
 All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`).
 
 ## Seafarers status

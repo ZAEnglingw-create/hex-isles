@@ -1,6 +1,12 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver21 — Undo
+- **↶ Undo** (next to End turn, or Ctrl+Z) takes back your building moves this turn, one at a time: roads, settlements, cities, ships, moving a ship, bank trades, and your first setup settlement before its road.
+- Moves that involve chance or other players cannot be undone, and they lock in everything before them: rolling, development cards, robber/pirate and steals, trades another player agreed to, turning over fog. Ending your turn locks the turn in.
+- Works online too (the server keeps the history for the player whose turn it is).
+- Releases kept: Ver17–Ver21.
+
 ## Ver20 — Pieces left, ships along the edges, Exit button
 - The Road, Settlement, City and Ship buttons show how many of those pieces you can still build (a badge like on the resource cards; red when none are left).
 - Ships are drawn from above and lie along the tile edges like roads, in the player's colour with white sails.

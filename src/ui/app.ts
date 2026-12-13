@@ -48,6 +48,7 @@ import { SCENARIOS, SEAFARERS_SCENARIOS, getScenario } from '../scenarios/scenar
 import { DEV_HELP, DEV_LABEL, devIcon, RESOURCE_COLORS, RESOURCE_LABEL, resourceIconSvg } from './art';
 import { BoardView } from './boardView';
 import { mixedRoll } from '../engine/dice';
+import { UndoHistory } from '../engine/undo';
 import { STAGES, drawOpponents, newProgress, recordStage, stars, type CampaignStage } from './campaign';
 import { OnlineClient, defaultServer, savedPassword, type ConnState } from './online';
 import type { RoomSummary } from '../net/protocol';
@@ -239,6 +240,8 @@ export class App {
   /** your free-play settings, kept aside while a campaign stage is played */
   private freeSetup: Setup | null = null;
   private campaignUnlocked = false;
+  /** your moves this turn that can still be taken back (offline; online the server keeps them) */
+  private undo = new UndoHistory();
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -735,6 +738,7 @@ export class App {
       void this.persistCareer();
     }
     this.mems = configs.map((_, i) => newMemory(s.seed + i * 7919));
+    this.undo.clear();
     this.mode = 'none';
     this.lastLogLen = 0;
     this.buildGameScreen();
@@ -860,7 +864,9 @@ export class App {
       return true;
     }
     try {
+      const before = this.state;
       this.state = applyAction(this.board, this.state, action, actor);
+      this.undo.record(action, before, this.state, actor ?? before.current);
     } catch (e) {
       this.toast((e as Error).message, 'warn');
       return false;
@@ -1150,7 +1156,9 @@ export class App {
       <button class="act" id="b-dev" ${canDev ? '' : 'disabled'}>Dev card ${cost(COSTS.dev)} <span class="muted tiny">(${st.devDeck.length})</span></button>
       <button class="act" id="b-trade" ${main && handSize(me) > 0 ? '' : 'disabled'}>Trade <kbd>T</kbd></button>
       ${st.phase === 'roadBuilding' && myTurn ? `<button class="act" id="b-endrb">Stop building</button>` : ''}
+      <button class="act undo" id="b-undo" ${this.canUndoNow() ? '' : 'disabled'} title="Take back your last building move this turn (Ctrl+Z)">↶ Undo</button>
       <button class="act end" id="b-end" ${main ? '' : 'disabled'}>End turn <kbd>E</kbd></button>`;
+    $('#b-undo').addEventListener('click', () => this.undoMove());
     $('#b-roll').addEventListener('click', () => this.dispatch({ type: 'roll' }));
     $('#b-road').addEventListener('click', () => this.setMode('road'));
     $('#b-set').addEventListener('click', () => this.setMode('settlement'));
@@ -1171,6 +1179,28 @@ export class App {
       this.dispatch({ type: 'endTurn' });
     });
     document.getElementById('b-endrb')?.addEventListener('click', () => this.dispatch({ type: 'endRoadBuilding' }));
+  }
+
+  private canUndoNow(): boolean {
+    if (this.busy || this.state.current !== this.human) return false;
+    if (this.online) return !!(this.online.view as (RoomView & { canUndo?: boolean }) | null)?.canUndo;
+    return this.undo.canUndo(this.state, this.human);
+  }
+
+  /** Take back the last building move of this turn. */
+  private undoMove() {
+    if (!this.canUndoNow()) return;
+    if (this.online) {
+      void this.net?.request({ t: 'undo', code: this.online.code }).catch((e: Error) => this.toast(e.message, 'warn'));
+      return;
+    }
+    this.state = this.undo.undo(this.state, this.human);
+    this.mode = 'none';
+    this.moveFrom = null;
+    this.view.sync(this.state);
+    this.save();
+    this.toast('Move taken back.');
+    this.advance();
   }
 
   private setMode(m: 'road' | 'settlement' | 'city' | 'ship' | 'moveFrom') {
@@ -1742,7 +1772,10 @@ export class App {
       }
       for (const p of plan) {
         try {
-          this.state = applyAction(this.board, this.state, { type: 'bankTrade', give: p.give, get: p.get, count: p.count });
+          const before = this.state;
+          const action = { type: 'bankTrade' as const, give: p.give, get: p.get, count: p.count };
+          this.state = applyAction(this.board, this.state, action);
+          this.undo.record(action, before, this.state, before.current);
         } catch (e) {
           this.toast((e as Error).message, 'warn');
           break;
@@ -2620,6 +2653,11 @@ export class App {
       return;
     }
     if (!this.state || this.modalOpen || (e.target as HTMLElement).tagName === 'INPUT') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      this.undoMove();
+      return;
+    }
     const st = this.state;
     const k = e.key.toLowerCase();
     if (k === 'p') return this.togglePause();

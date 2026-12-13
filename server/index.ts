@@ -19,7 +19,7 @@ import { PROTOCOL_VERSION, type ClientMessage, type RoomSummary, type SeatSpec, 
 import { Room, type Seat } from './room';
 import { RoomStore } from './store';
 
-export const SERVER_VERSION = '20.0.0';
+export const SERVER_VERSION = '21.0.0';
 
 export interface ServerOptions {
   port?: number;
@@ -304,6 +304,9 @@ export function startServer(opts: ServerOptions = {}): Promise<{ server: Server;
         return null;
       case 'act':
         roomFor(c, m.code).act(token, m.action);
+        return null;
+      case 'undo':
+        roomFor(c, m.code).undo(token);
         return null;
       case 'offer':
         return { offerId: roomFor(c, m.code).makeOffer(token, m.give, m.get, Array.isArray(m.to) ? m.to : []).id };

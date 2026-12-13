@@ -5,6 +5,7 @@
 import { botAcceptsTrade, botChooseGold, botCounterOffer, botDiscard, botMove, newMemory, type BotMemory } from '../src/ai/bot';
 import { applyAction, createGame, syncFog } from '../src/engine/rules';
 import { mixedRoll } from '../src/engine/dice';
+import { UndoHistory } from '../src/engine/undo';
 import { totalCards, type Action, type AILevel, type BotSkills, type Board, type GameState, type PlayerConfig, type ResourceCounts } from '../src/engine/types';
 import { generateMap, type DesertMode, type HarborMode, type NumberMode } from '../src/scenarios/generator';
 import { getScenario } from '../src/scenarios/scenarios';
@@ -76,6 +77,8 @@ export interface RoomView {
   settings: RoomSettings;
   seats: (Omit<Seat, 'token'> & { taken: boolean; you: boolean; host: boolean })[];
   you: number | null; // your seat, or null for a spectator
+  /** you can take back your last building move this turn */
+  canUndo: boolean;
   /** the board (sent once per connection; the fog stack is removed) */
   board?: Board;
   state: GameState | null; // filtered: see viewState
@@ -125,6 +128,8 @@ export class Room {
   /** schedules a computer move; tests replace it to run without waiting */
   schedule: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms);
   private botPending = false;
+  /** building moves of the current turn that can still be taken back (not saved: a restart locks them in) */
+  private history = new UndoHistory();
   private botTurn = -1;
   private botMovesThisTurn = 0;
 
@@ -291,11 +296,22 @@ export class Room {
     if (action.type === 'roll') action = mixedRoll();
     const before = this.data.state!;
     this.data.state = applyAction(this.board!, before, action, actor);
+    this.history.record(action, before, this.data.state, actor);
     // open offers end when the turn ends or the game moves on
     if (this.data.state.turn !== before.turn || this.data.state.phase === 'gameOver') this.data.offers = [];
     if (this.data.state.phase === 'gameOver') this.data.status = 'finished';
     this.touch();
     this.kick();
+  }
+
+  /** Take back your last building move this turn (only moves that revealed nothing new). */
+  undo(token: string) {
+    const st = this.data.state;
+    const seat = this.seatOf(token);
+    if (!st || seat === null || this.data.status !== 'playing') throw new Error('Nothing to undo');
+    this.data.state = this.history.undo(st, seat);
+    this.data.offers = this.data.offers.filter((o) => o.from !== seat);
+    this.touch();
   }
 
   // ------------------------------------------------------------------ trade offers
@@ -528,6 +544,7 @@ export class Room {
         return { ...rest, taken: s.kind === 'bot' || !!t, you: i === seat, host: !!t && t === this.data.hostToken };
       }),
       you: seat,
+      canUndo: seat !== null && !!this.data.state && this.data.status === 'playing' && this.history.canUndo(this.data.state, seat),
       ...(withBoard && this.board ? { board: this.publicBoard() } : {}),
       state: this.data.state ? viewState(this.data.state, seat) : null,
       offers: this.data.offers.filter((o) => seat !== null && (o.from === seat || o.to.includes(seat))),

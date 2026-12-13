@@ -38,6 +38,7 @@ export type ClientMessage = { rid?: number } & (
   | { t: 'setSettings'; code: string; settings: Partial<RoomSettingsSpec> }
   | { t: 'start'; code: string }
   | { t: 'act'; code: string; action: Action }
+  | { t: 'undo'; code: string }
   | { t: 'offer'; code: string; give: Cards; get: Cards; to: number[] }
   | { t: 'answer'; code: string; offerId: number; answer: 'accept' | 'decline' }
   | { t: 'counter'; code: string; offerId: number; give: Cards; get: Cards }

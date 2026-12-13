@@ -58,6 +58,7 @@ npm run build    # writes releases/HexIsles.VerN.html (N = gameVersion in packag
 | Zoom | Mouse wheel over the board; drag to move; **Reset view** |
 | Statistics | **Stats** button: this game (dice, robber) and *My record* |
 | Stats folder | **Link a stats folder…** on the start screen: your record is saved in `<folder>\.hexisles\stats.json` |
+| Undo | **↶ Undo** or `Ctrl+Z`: take back building moves this turn (not dice, cards, robber or agreed trades) |
 | End turn | **End turn** or `E` |
 | Cancel build mode | `Esc` |
 

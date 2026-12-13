@@ -109,6 +109,7 @@ You can also change the number of points needed to win on the start screen
   Roll dice ......... R            End turn ......... E
   Trade ............. T            Pause computer ... P
   Cancel ............ Esc          Save ............. Ctrl+S
+  Undo .............. Ctrl+Z (take back building moves this turn)
   Zoom .............. mouse wheel over the board; drag to move; "Reset view"
   Speed ............. the Slow <-> Fast bar at the top
   Statistics ........ "Stats" button (dice rolls, robber, your record)
