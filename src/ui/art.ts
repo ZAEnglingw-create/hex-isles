@@ -694,17 +694,21 @@ export function devIcon(type: string): string {
 
 // ---------- Seafarers pieces ----------
 /** A player's ship: coloured hull, white sail, outlined like the other pieces. */
-export function shipShape(color: string): string {
+/**
+ * A ship seen from above, lying along its edge like a road (rotate by the edge angle):
+ * pointed bow, hull and deck in the player's colour, two white sails across, a flag at the stern.
+ */
+export function shipShape(color: string, angle = 0): string {
   const dark = shade(color, -0.45);
-  return `<g>
-    <ellipse cx="0.02" cy="0.13" rx="0.24" ry="0.05" fill="#0b2a47" opacity="0.45"/>
+  return `<g transform="rotate(${angle})">
     <g filter="url(#f-halo)">
-      <path d="M-0.24,0.02 L0.24,0.02 Q0.2,0.13 0.12,0.14 L-0.13,0.14 Q-0.21,0.12 -0.24,0.02 Z" fill="${color}" stroke="${dark}" stroke-width="0.018" stroke-linejoin="round"/>
-      <path d="M-0.22,0.05 L0.22,0.05" stroke="${shade(color, 0.35)}" stroke-width="0.015"/>
-      <rect x="-0.012" y="-0.24" width="0.024" height="0.27" fill="#5a3a1c"/>
-      <path d="M0.012,-0.23 Q0.15,-0.12 0.012,-0.01 Z" fill="#f7f3e8" stroke="#8a8170" stroke-width="0.012"/>
-      <path d="M-0.012,-0.2 Q-0.12,-0.1 -0.012,-0.02 Z" fill="#ece6d6" stroke="#8a8170" stroke-width="0.012"/>
-      <path d="M-0.012,-0.24 L0.09,-0.27 L-0.012,-0.3 Z" fill="${color}"/>
+      <path d="M-0.31,-0.085 L0.17,-0.085 Q0.3,-0.06 0.34,0 Q0.3,0.06 0.17,0.085 L-0.31,0.085 Q-0.34,0 -0.31,-0.085 Z" fill="${color}" stroke="${dark}" stroke-width="0.018" stroke-linejoin="round"/>
+      <path d="M-0.27,-0.05 L0.16,-0.05 Q0.25,-0.035 0.27,0 Q0.25,0.035 0.16,0.05 L-0.27,0.05 Z" fill="${shade(color, 0.3)}" stroke="${dark}" stroke-width="0.012"/>
+      <path d="M-0.06,-0.13 Q-0.015,0 -0.06,0.13" fill="none" stroke="#f7f3e8" stroke-width="0.05" stroke-linecap="round"/>
+      <path d="M0.11,-0.1 Q0.15,0 0.11,0.1" fill="none" stroke="#ece6d6" stroke-width="0.04" stroke-linecap="round"/>
+      <circle cx="-0.05" cy="0" r="0.022" fill="#5a3a1c"/>
+      <circle cx="0.12" cy="0" r="0.018" fill="#5a3a1c"/>
+      <path d="M-0.27,0 L-0.36,-0.04 L-0.36,0.04 Z" fill="${color}" stroke="${dark}" stroke-width="0.01"/>
     </g>
   </g>`;
 }

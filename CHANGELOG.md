@@ -1,6 +1,12 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver20 — Pieces left, ships along the edges, Exit button
+- The Road, Settlement, City and Ship buttons show how many of those pieces you can still build (a badge like on the resource cards; red when none are left).
+- Ships are drawn from above and lie along the tile edges like roads, in the player's colour with white sails.
+- **Exit** button on the top bar: back to the start screen (it turns gold when the game is over; during a game it asks first, and the game is saved for *Resume last game*).
+- Releases kept: Ver16–Ver20.
+
 ## Ver19 — Darkened robber and pirate tiles
 - The tile the robber stands on is darkened, number disc included, so you can see at a glance which tile produces nothing. The shade fades in and follows him.
 - On sea maps the pirate's sea tile darkens the same way. Harbor markers there stay bright, because the pirate blocks ships, not harbors.

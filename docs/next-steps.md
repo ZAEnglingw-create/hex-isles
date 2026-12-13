@@ -1,6 +1,6 @@
 # Where we left off (handover)
 
-**Last released version:** Ver19 (`releases/HexIsles.Ver19.html`): the robber's and pirate's tiles are darkened. Ver18: number discs 15% larger. Ver17: campaign mode (src/ui/campaign.ts, sim/campaign-ladder.ts), two dice engines (src/engine/dice.ts), blindfolded bots (blindState in src/ai/bot.ts), flat tiles. Ver16: online play (server/, docs/hosting.md).
+**Last released version:** Ver20 (`releases/HexIsles.Ver20.html`): pieces-left badges on the build buttons. Ver19: darkened robber/pirate tiles, flat number discs. Ver18: bigger number discs. Ver17: campaign (src/ui/campaign.ts), two dice engines (src/engine/dice.ts), blindfolded bots. Ver16: online play (server/, docs/hosting.md). Only the five newest release files are kept in releases/.
 All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`).
 
 ## Seafarers status

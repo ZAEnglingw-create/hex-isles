@@ -380,3 +380,13 @@ kbd { font-size: 10px; opacity: .6; border: 1px solid currentColor; border-radiu
 /* the robber's tile darkens (it produces nothing while he is there) */
 .robber-shade polygon { fill: #08121c; opacity: .55; pointer-events: none; animation: shadeIn calc(.45s * var(--anim, 1)) ease-out; }
 @keyframes shadeIn { from { opacity: 0; } to { opacity: .55; } }
+
+/* pieces left in your supply, above the build buttons */
+.actions { padding-top: 9px; }
+.act { position: relative; }
+.act .left { position: absolute; top: -10px; right: -7px; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 99px; background: #0b1622; border: 2px solid #8fa3b8; color: #e8eef5; font-size: 11px; font-weight: 700; display: grid; place-items: center; line-height: 1; }
+.act .left.none { border-color: #d9534f; color: #ff9b94; }
+.act:disabled .left { opacity: .85; }
+
+/* Exit (top bar): turns gold once the game is over */
+.exit-btn.done { background: linear-gradient(#f6cf5d, #e3a52c); color: #2a1c05; border-color: #b98419; font-weight: 700; }

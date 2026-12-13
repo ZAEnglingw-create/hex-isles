@@ -280,7 +280,7 @@ export class BoardView {
     }
     for (const [e, owner] of Object.entries(state.ships ?? {})) {
       const edge = board.edges[Number(e)];
-      wanted.set(`ship-${e}-${owner}`, () => this.el(`<g transform="translate(${edge.x} ${edge.y})"><g class="piece"><g transform="scale(1.15)">${shipShape(this.colors[owner])}</g></g></g>`));
+      wanted.set(`ship-${e}-${owner}`, () => this.el(`<g transform="translate(${edge.x} ${edge.y})"><g class="piece">${shipShape(this.colors[owner], edge.angle)}</g></g>`));
     }
     for (const [v, b] of Object.entries(state.buildings)) {
       const vert = board.vertices[Number(v)];

@@ -753,7 +753,7 @@ export class App {
             ${speedSlider('topspeed', this.setup.speed)}
             <button class="ghost small-btn" id="pause" title="Pause the computer players (P)">Pause</button>
           </div>
-          <button class="ghost small-btn" id="statsbtn" title="Dice, robber and your record">Stats</button><button class="ghost small-btn" id="savebtn" title="Save the game (Ctrl+S)">Save</button><button class="ghost small-btn" id="costs">Building costs</button><button class="ghost small-btn" id="menu">Menu</button></div>
+          <button class="ghost small-btn" id="statsbtn" title="Dice, robber and your record">Stats</button><button class="ghost small-btn" id="savebtn" title="Save the game (Ctrl+S)">Save</button><button class="ghost small-btn" id="costs">Building costs</button><button class="ghost small-btn" id="menu">Menu</button><button class="ghost small-btn exit-btn" id="exitbtn" title="Leave this game and go back to the start screen">Exit</button></div>
       </header>
       <main class="main">
         <div class="board-wrap" id="boardwrap"><div class="board" id="board"></div><div class="toasts" id="toasts"></div>
@@ -781,6 +781,7 @@ export class App {
     });
     this.view.setColors(this.state.players.map((p) => p.color));
     $('#menu').addEventListener('click', () => this.openMenu());
+    $('#exitbtn').addEventListener('click', () => this.exitGame());
     $('#savebtn').addEventListener('click', () => this.openSave());
     $('#statsbtn').addEventListener('click', () => this.openStats('game'));
     const ts = $('#topspeed', el) as HTMLInputElement;
@@ -1135,13 +1136,15 @@ export class App {
     const canMove = sea && main && movableShips(this.board, st, this.human).length > 0;
     const switchable =
       sea && myTurn && ((st.phase === 'setupRoad' && legalSetupShips(this.board, st).length > 0) || (st.phase === 'roadBuilding' && legalShips(this.board, st, this.human).length > 0));
+    // pieces still in your supply, shown as a badge above each build button
+    const left = (n: number, what: string) => `<span class="left ${n ? '' : 'none'}" title="${n} ${what} left to build">${n}</span>`;
     const a = $('#actions');
     a.innerHTML = `
       <button class="act roll" id="b-roll" ${myTurn && st.phase === 'roll' ? '' : 'disabled'}>Roll dice <kbd>R</kbd></button>
-      <button class="act ${this.mode === 'road' ? 'on' : ''}" id="b-road" ${canRoad ? '' : 'disabled'}>Road ${cost(COSTS.road)}</button>
-      <button class="act ${this.mode === 'settlement' ? 'on' : ''}" id="b-set" ${canSet ? '' : 'disabled'}>Settlement ${cost(COSTS.settlement)}</button>
-      <button class="act ${this.mode === 'city' ? 'on' : ''}" id="b-city" ${canCity ? '' : 'disabled'}>City ${cost(COSTS.city)}</button>
-      ${sea ? `<button class="act ${this.mode === 'ship' ? 'on' : ''}" id="b-ship" ${canShip ? '' : 'disabled'}>Ship ${cost(COSTS.ship)}</button>
+      <button class="act ${this.mode === 'road' ? 'on' : ''}" id="b-road" ${canRoad ? '' : 'disabled'}>Road ${cost(COSTS.road)}${left(me.roadsLeft, 'roads')}</button>
+      <button class="act ${this.mode === 'settlement' ? 'on' : ''}" id="b-set" ${canSet ? '' : 'disabled'}>Settlement ${cost(COSTS.settlement)}${left(me.settlementsLeft, 'settlements')}</button>
+      <button class="act ${this.mode === 'city' ? 'on' : ''}" id="b-city" ${canCity ? '' : 'disabled'}>City ${cost(COSTS.city)}${left(me.citiesLeft, 'cities')}</button>
+      ${sea ? `<button class="act ${this.mode === 'ship' ? 'on' : ''}" id="b-ship" ${canShip ? '' : 'disabled'}>Ship ${cost(COSTS.ship)}${left(me.shipsLeft ?? 0, 'ships')}</button>
       <button class="act ${this.mode === 'moveFrom' || this.mode === 'moveTo' ? 'on' : ''}" id="b-move" ${canMove ? '' : 'disabled'} title="Move one ship with an open end (once per turn)">Move ship</button>` : ''}
       ${switchable ? `<div class="seg small-seg" id="rsw"><button data-v="road" class="${this.placeAsShip ? '' : 'sel'}">Road</button><button data-v="ship" class="${this.placeAsShip ? 'sel' : ''}">Ship</button></div>` : ''}
       <button class="act" id="b-dev" ${canDev ? '' : 'disabled'}>Dev card ${cost(COSTS.dev)} <span class="muted tiny">(${st.devDeck.length})</span></button>
@@ -2418,6 +2421,23 @@ export class App {
     $('#ok', m).addEventListener('click', () => this.closeModal());
   }
 
+  /** Exit button: back to the start screen (asks first while the game is still going). */
+  private exitGame() {
+    const over = this.state.phase === 'gameOver';
+    if (!over) {
+      const msg = this.online
+        ? 'Leave this table? The online game goes on; open it again from My online games.'
+        : 'Leave this game? It is saved: press Resume last game on the start screen to continue later.';
+      if (!confirm(msg)) return;
+      this.save(); // make sure the latest position is saved (offline; online the server keeps it)
+    }
+    this.closeModal();
+    this.stopAI();
+    this.online = null;
+    this.setup.seed = randomSeed();
+    this.showStart();
+  }
+
   private openOnlineMenu() {
     const v = this.online!.view;
     const meSeat = v?.seats[v.you ?? -1];
@@ -2544,7 +2564,12 @@ export class App {
     return `<p class="gold-note">Campaign stage ${n} won!${this.campaignUnlocked ? ` Stage ${n + 1}, <b>${esc(STAGES[n].title)}</b>, is unlocked.` : ''}</p>`;
   }
 
+  private markExit() {
+    document.getElementById('exitbtn')?.classList.toggle('done', this.state.phase === 'gameOver');
+  }
+
   private showGameOver() {
+    this.markExit();
     const st = this.state;
     const w = st.players[st.winner!];
     const rows = [...st.players]
