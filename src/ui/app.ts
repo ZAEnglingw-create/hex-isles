@@ -48,6 +48,7 @@ import { SCENARIOS, SEAFARERS_SCENARIOS, getScenario } from '../scenarios/scenar
 import { DEV_HELP, DEV_LABEL, devIcon, RESOURCE_COLORS, RESOURCE_LABEL, resourceIconSvg } from './art';
 import { BoardView } from './boardView';
 import { mixedRoll } from '../engine/dice';
+import { STAGES, drawOpponents, newProgress, recordStage, stars, type CampaignStage } from './campaign';
 import { OnlineClient, defaultServer, savedPassword, type ConnState } from './online';
 import type { RoomSummary } from '../net/protocol';
 import type { Offer, RoomView } from '../../server/room';
@@ -79,7 +80,9 @@ interface Setup {
   name: string;
   color: string; // legacy, unused
   avatar: string; // your comic character
-  opponents: { level: AILevel; skills: BotSkills; personality?: Personality; online?: boolean }[];
+  opponents: { level: AILevel; skills: BotSkills; personality?: Personality; online?: boolean; character?: string }[];
+  /** set while playing a campaign stage */
+  campaignStage?: number;
   speed: Speed;
   vpTarget: number | null; // null = scenario default
   extended: boolean; // extra pieces for long games
@@ -233,6 +236,9 @@ export class App {
   private online: { code: string; view: RoomView | null; inGame: boolean; stateKey: string; myOfferId: number | null } | null = null;
   private answeredOffers = new Set<number>();
   private seenChat = 0;
+  /** your free-play settings, kept aside while a campaign stage is played */
+  private freeSetup: Setup | null = null;
+  private campaignUnlocked = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -282,6 +288,10 @@ export class App {
   }
 
   private showStart() {
+    if (this.freeSetup) {
+      this.setup = this.freeSetup;
+      this.freeSetup = null;
+    }
     this.stopAI();
     this.gameGen++;
     const s = this.setup;
@@ -348,6 +358,7 @@ export class App {
           <div id="olist"></div>
         </section>
         <div class="start-actions">
+          <button class="ghost campaign-btn" id="campaign">🏆 Campaign</button>
           <button class="ghost" id="load">Load game…</button>
           ${save ? `<button class="ghost" id="resume">Resume last game</button>` : ''}
           <button class="primary" id="go">Start game</button>
@@ -571,10 +582,16 @@ export class App {
       }
     });
     $('#load', el).addEventListener('click', () => this.openLoad());
+    $('#campaign', el).addEventListener('click', () => {
+      s.name = ($('#pname', el) as HTMLInputElement).value.trim() || 'You';
+      safeSet(SETUP_KEY, JSON.stringify({ ...s, seed: undefined }));
+      this.showCampaign();
+    });
     this.renderCareerSummary();
     $('#resume', el)?.addEventListener('click', () => {
       try {
         const sg = JSON.parse(save!) as SaveGame;
+        if (sg.setup.campaignStage) this.freeSetup = this.setup;
         this.setup = sg.setup;
         this.startGame(sg.state);
       } catch {
@@ -667,6 +684,8 @@ export class App {
 
   /** Computer players get the characters you did not pick, in order. */
   private botChar(i: number) {
+    const drawn = this.setup.opponents[i]?.character; // campaign: characters are drawn at random
+    if (drawn) return getCharacter(drawn);
     return CHARACTERS.filter((c) => c.id !== (this.setup.avatar ?? 'ada'))[i];
   }
 
@@ -727,7 +746,7 @@ export class App {
     this.root.innerHTML = '';
     const el = h(`<div class="game">
       <header class="topbar">
-        <div class="title"><b>Hex Isles</b><span class="version">${__GAME_VERSION__}</span> <span class="muted">· ${esc(this.board.scenarioName)} · first to ${this.state.vpToWin} VP</span></div>
+        <div class="title"><b>Hex Isles</b><span class="version">${__GAME_VERSION__}</span> <span class="muted">· ${this.setup.campaignStage && !this.online ? `🏆 Stage ${this.setup.campaignStage} · ` : ''}${esc(this.board.scenarioName)} · first to ${this.state.vpToWin} VP</span></div>
         <div class="status" id="status"></div>
         <div class="top-actions">
           <div class="speedctl" title="How fast the computer players move">
@@ -790,7 +809,9 @@ export class App {
 
   private setSpeed(sp: Speed) {
     this.setup.speed = sp;
-    safeSet(SETUP_KEY, JSON.stringify({ ...this.setup, seed: undefined }));
+    const prefs = this.freeSetup ?? this.setup; // a campaign game never overwrites free-play settings
+    prefs.speed = sp;
+    safeSet(SETUP_KEY, JSON.stringify({ ...prefs, seed: undefined }));
     for (const id of ['topspeed', 'menuspeed']) {
       const inp = document.getElementById(id) as HTMLInputElement | null;
       if (inp && Number(inp.value) !== sp) inp.value = String(sp);
@@ -860,7 +881,13 @@ export class App {
     this.render();
     const st = this.state;
     if (st.phase === 'gameOver') {
-      if (recordGame(this.career, st, this.human, st.gameId ?? `seed-${this.setup.seed}`, this.board.scenarioName)) void this.persistCareer();
+      if (recordGame(this.career, st, this.human, st.gameId ?? `seed-${this.setup.seed}`, this.board.scenarioName)) {
+        if (this.setup.campaignStage && !this.online) {
+          this.career.campaign ??= newProgress();
+          this.campaignUnlocked = recordStage(this.career.campaign, this.setup.campaignStage, st.winner === this.human, Math.ceil(st.turn / st.players.length));
+        }
+        void this.persistCareer();
+      }
       this.showGameOver();
       return;
     }
@@ -2305,6 +2332,7 @@ export class App {
 
   private loadSave(sg: SaveGame) {
     if (!sg || !sg.state || !sg.setup || !Array.isArray(sg.state.players)) throw new Error('Not a Hex Isles save');
+    if (sg.setup.campaignStage) this.freeSetup = this.setup;
     this.setup = { ...this.setup, ...sg.setup };
     this.closeModal();
     this.startGame(sg.state, sg.board);
@@ -2425,6 +2453,97 @@ export class App {
     $('#ok', m).addEventListener('click', () => this.closeModal());
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // Campaign
+  // ---------------------------------------------------------------------------------------------
+  private showCampaign() {
+    this.stopAI();
+    const prog = (this.career.campaign ??= newProgress());
+    const done = !!prog.completedAt;
+    this.root.innerHTML = '';
+    const el = h(`<div class="start"><div class="start-card campaign">
+      <h1>🏆 Campaign</h1>
+      <p>Twelve stages, from a small island against two easy settlers to Claude's Archipelago against three hard rivals. The maps grow and the computer players get stronger. Every attempt draws new opponents at random. Win a stage to unlock the next.</p>
+      ${done ? `<p class="gold-note">You conquered the whole campaign on ${new Date(prog.completedAt!).toLocaleDateString()}! Replay any stage.</p>` : ''}
+      <div class="stage-list">${STAGES.map((st) => {
+        const r = prog.results[st.n];
+        const locked = st.n > prog.unlocked;
+        const won = (r?.wins ?? 0) > 0;
+        const sc = getScenario(st.scenarioId);
+        return `<div class="stage ${locked ? 'locked' : ''} ${won ? 'won' : ''} ${st.n === prog.unlocked && !won ? 'next' : ''}">
+          <div class="stage-n">${won ? '✓' : locked ? '🔒' : st.n}</div>
+          <div class="stage-info"><b>${st.n}. ${esc(st.title)}</b> <span class="muted small">${esc(sc.name)} · ${st.levels.length} computer players · first to ${st.vp ?? sc.vpToWin}</span>
+            <div class="small">${esc(st.blurb)}</div>
+            <div class="muted tiny">Difficulty ${'★'.repeat(stars(st))}${'☆'.repeat(5 - stars(st))}${r ? ` · ${r.wins} win${r.wins === 1 ? '' : 's'} in ${r.attempts} attempt${r.attempts === 1 ? '' : 's'}${r.bestRounds ? ` · fastest win ${r.bestRounds} rounds` : ''}` : ''}</div></div>
+          <button class="${st.n === prog.unlocked && !won ? 'primary' : 'ghost'}" data-stage="${st.n}" ${locked ? 'disabled' : ''}>${won ? 'Play again' : 'Play'}</button>
+        </div>`;
+      }).join('')}</div>
+      <div class="start-actions"><button class="ghost" id="cback">Back</button><button class="ghost" id="creset">Reset campaign</button></div>
+    </div></div>`);
+    this.root.appendChild(el);
+    el.querySelectorAll<HTMLElement>('[data-stage]').forEach((b) => b.addEventListener('click', () => this.introStage(STAGES[Number(b.dataset.stage) - 1])));
+    $('#cback', el).addEventListener('click', () => this.showStart());
+    $('#creset', el).addEventListener('click', () => {
+      if (!confirm('Start the campaign again from stage 1? Your wins so far will be forgotten.')) return;
+      this.career.campaign = newProgress();
+      void this.persistCareer();
+      this.showCampaign();
+    });
+  }
+
+  /** Draw this attempt's opponents and introduce them. */
+  private introStage(stage: CampaignStage) {
+    const base = this.freeSetup ?? this.setup;
+    const opp = drawOpponents(stage, base.avatar);
+    const sc = getScenario(stage.scenarioId);
+    const tierName = (t: SkillTier) => (t === 'aggressive' ? 'Aggressive' : t === 'basic' ? 'Basic' : 'Medium');
+    const m = this.openModal(`<h3>Stage ${stage.n}: ${esc(stage.title)}</h3>
+      <p>${esc(sc.name)} · first to ${stage.vp ?? sc.vpToWin} points. ${esc(stage.blurb)}</p>
+      <div class="label">Your opponents this time</div>
+      ${opp
+        .map((o) => {
+          const ch = getCharacter(o.characterId);
+          return `<div class="resp">${avatarSvg(ch.id, 34)}<b>${esc(ch.name)}</b><span class="muted small">${cap(o.level)} · Expansion ${tierName(o.skills.expansion)} · Trading ${tierName(o.skills.trading)} · Building ${tierName(o.skills.building)}</span></div>`;
+        })
+        .join('')}
+      <div class="modal-actions"><button class="ghost" id="cancel">Back</button><button class="primary" id="go">Set sail</button></div>`);
+    $('#cancel', m).addEventListener('click', () => this.closeModal());
+    $('#go', m).addEventListener('click', () => {
+      this.closeModal();
+      this.startStage(stage, opp);
+    });
+  }
+
+  private startStage(stage: CampaignStage, opp: ReturnType<typeof drawOpponents>) {
+    const base = this.freeSetup ?? this.setup;
+    const sc = getScenario(stage.scenarioId);
+    this.freeSetup = base;
+    this.setup = {
+      ...base,
+      scenarioId: sc.id,
+      mode: sc.defaultMode,
+      seed: randomSeed(),
+      harbors: sc.harborSlots ? 'official' : 'coast',
+      desert: 'random',
+      vpTarget: stage.vp ?? null,
+      extended: false,
+      opponents: opp.map((o) => ({ level: o.level, skills: { ...o.skills }, character: o.characterId })),
+      campaignStage: stage.n,
+    };
+    this.campaignUnlocked = false;
+    this.startGame(null);
+    this.toast(`Campaign stage ${stage.n}: ${stage.title}`, 'gold');
+  }
+
+  private campaignOverHtml(): string {
+    const n = this.setup.campaignStage;
+    if (!n || this.online) return '';
+    const won = this.state.winner === this.human;
+    if (!won) return `<p class="small">Campaign stage ${n}: not this time. Try again with new opponents.</p>`;
+    if (n === STAGES.length) return `<p class="gold-note">🏆 You won the final stage: the whole campaign is yours!</p>`;
+    return `<p class="gold-note">Campaign stage ${n} won!${this.campaignUnlocked ? ` Stage ${n + 1}, <b>${esc(STAGES[n].title)}</b>, is unlocked.` : ''}</p>`;
+  }
+
   private showGameOver() {
     const st = this.state;
     const w = st.players[st.winner!];
@@ -2439,9 +2558,28 @@ export class App {
     const m = this.openModal(`<h3>${w.id === this.human ? 'Victory! 🎉' : `${esc(w.name)} wins`}</h3>
       <p class="muted">Game finished on turn ${st.turn} (${Math.ceil(st.turn / st.players.length)} rounds).</p>${rows}
       <p class="small">Your record: <b>${this.career.gamesWon}</b> won of <b>${this.career.gamesFinished}</b> played · current streak ${this.career.currentStreak}</p>
-      <div class="modal-actions"><button class="ghost" id="view">View board</button><button class="ghost" id="gstats">Statistics</button><button class="primary" id="again">New game</button></div>`);
+      ${this.campaignOverHtml()}
+      <div class="modal-actions"><button class="ghost" id="view">View board</button><button class="ghost" id="gstats">Statistics</button>${
+        this.setup.campaignStage && !this.online
+          ? `<button class="ghost" id="ctry">${st.winner === this.human ? 'Play stage again' : 'Try again'}</button>${
+              st.winner === this.human && this.setup.campaignStage < STAGES.length ? `<button class="primary" id="cnext">Next stage →</button>` : `<button class="primary" id="cmap">Campaign</button>`
+            }`
+          : `<button class="primary" id="again">New game</button>`
+      }</div>`);
+    document.getElementById('ctry')?.addEventListener('click', () => {
+      this.closeModal();
+      this.introStage(STAGES[this.setup.campaignStage! - 1]);
+    });
+    document.getElementById('cnext')?.addEventListener('click', () => {
+      this.closeModal();
+      this.introStage(STAGES[this.setup.campaignStage!]);
+    });
+    document.getElementById('cmap')?.addEventListener('click', () => {
+      this.closeModal();
+      this.showCampaign();
+    });
     $('#gstats', m).addEventListener('click', () => this.openStats('game'));
-    $('#again', m).addEventListener('click', () => {
+    document.getElementById('again')?.addEventListener('click', () => {
       this.closeModal();
       this.online = null;
       this.setup.seed = randomSeed();

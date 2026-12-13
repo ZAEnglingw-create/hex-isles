@@ -151,6 +151,13 @@ address under "Play online with family" on the start screen).
   * "Link a stats folder..." (start screen) keeps your win record in a folder you choose.
 
 
+8c. CAMPAIGN
+------------
+Press "Campaign" on the start screen: 12 stages from a small island against two easy
+computer players to big sea maps against three hard ones. New random opponents every
+attempt; win a stage to unlock the next.
+
+
 9. TIPS FOR A FIRST GAME
 ------------------------
   * Start on numbers like 5, 6, 8 and 9: they come up most often.

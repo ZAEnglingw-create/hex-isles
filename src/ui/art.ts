@@ -16,18 +16,6 @@ export const TERRAIN_COLORS: Record<Terrain, [string, string]> = {
   fog: ['#eef3f7', '#b9c6d2'],
 };
 
-const TERRAIN_SIDE: Record<Terrain, string> = {
-  forest: '#173a1a',
-  pasture: '#466f2a',
-  fields: '#94701f',
-  hills: '#6e3119',
-  mountains: '#424851',
-  desert: '#9c824b',
-  gold: '#8c6a12',
-  sea: '#123f63',
-  fog: '#7f8f9e',
-};
-
 export const RESOURCE_COLORS: Record<Resource, string> = {
   brick: '#c4593a',
   lumber: '#7a4e26',
@@ -506,11 +494,10 @@ const TILE_ART_OPACITY = 0.85;
 
 export function tileSvg(t: Terrain, seed: number): string {
   if (t === 'sea') return `<polygon points="${hexPoints(1.01)}" fill="url(#g-sea)" stroke="#1a5785" stroke-width="0.02"/>${waves(seed)}`;
-  return `<polygon points="${hexPoints(0.975, 0.13)}" fill="${TERRAIN_SIDE[t]}"/>
-    <polygon points="${hexPoints(0.975)}" fill="url(#g-${t})"/>
+  // flat tiles: no side wall, no lighting, no bevel; just a thin flat edge between tiles
+  return `<polygon points="${hexPoints(0.975)}" fill="url(#g-${t})"/>
     <g opacity="${TILE_ART_OPACITY}">${terrainArt(t, seed)}</g>
-    <polygon points="${hexPoints(0.975)}" fill="url(#g-light)" pointer-events="none"/>
-    <polygon points="${hexPoints(0.955)}" fill="none" stroke="url(#g-bevel)" stroke-width="0.045"/>`;
+    <polygon points="${hexPoints(0.965)}" fill="none" stroke="#efe4c4" stroke-opacity="0.55" stroke-width="0.03"/>`;
 }
 
 export function pipDots(n: number): number {

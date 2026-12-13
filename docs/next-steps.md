@@ -1,6 +1,6 @@
 # Where we left off (handover)
 
-**Last released version:** Ver16 (`releases/HexIsles.Ver16.html` + the game server in `server/`): online play with family. See docs/online-plan.md (build log) and docs/hosting.md (how to put it online). Ver15: Claude's Archipelago to 24 VP.
+**Last released version:** Ver17 (`releases/HexIsles.Ver17.html`): campaign mode (src/ui/campaign.ts, sim/campaign-ladder.ts), two dice engines (src/engine/dice.ts), blindfolded bots (blindState in src/ai/bot.ts), flat tiles. Ver16: online play (server/, docs/hosting.md).
 All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`).
 
 ## Seafarers status
@@ -42,6 +42,7 @@ Strength on New Shores (3p): Hard 52%, Medium 33%, Easy 15%. On Through the Dese
 Built as a real game server (the user chose option 4: family around the world). The user is arranging hosting; docs/hosting.md has the steps. Not yet tried: an actual Docker build (no Docker daemon in the cloud sandbox) and a real hosting provider. Ideas next: reminders when it is your turn, accounts that work across devices, a rematch button.
 
 ## Open observations / ideas
+- Campaign difficulty flattens after stage 5: three Hard bots are only moderately stronger than a Medium player (stand-in win rate ~fair share from stage 5 on). Making later stages harder would need stronger bot play, not hidden advantages (the user wants fair play).
 - The Fog Islands: the first player wins ~46% (race to the fog). Ideas: let bots weigh how close rivals are to each fog space, or try the variable setup (random island tiles).
 - Fog rule as implemented: a new road or ship reveals every unexplored space touching either end of it (rulebook: "adjacent to an intersection with an empty hex space").
 - Bot skills: Basic is clearly weaker; Aggressive changes style but is about as strong as Medium (only Aggressive Building measured stronger). Making Aggressive genuinely stronger would need new bot smarts, not weights.

@@ -1,5 +1,6 @@
 // The player's lifetime record ("My statistics"). Stored in the linked folder
 // (.hexisles/stats.json) with a backup copy in the browser.
+import type { CampaignProgress } from './campaign';
 import { totalVP, statsOf } from '../engine/rules';
 import type { GameState } from '../engine/types';
 import { readFolderJSON, readLocal, writeFolderJSON, writeLocal } from './storage';
@@ -39,6 +40,8 @@ export interface Career {
   cardsDiscardedByYou: number;
   cardsProducedForYou: number;
   history: GameRecord[]; // newest first, last 100
+  /** campaign progress (see campaign.ts) */
+  campaign?: CampaignProgress;
 }
 
 const LOCAL_KEY = 'hex-isles-career-v1';

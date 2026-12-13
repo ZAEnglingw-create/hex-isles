@@ -239,7 +239,7 @@ export class BoardView {
     }
     this.layers.sea.innerHTML = sea;
     this.layers.tiles.innerHTML = tiles;
-    this.layers.tiles.setAttribute('filter', 'url(#f-island)');
+    // flat board: no drop shadow under the island
     this.layers.tokens.innerHTML = tokens;
     let harbors = '';
     for (const hb of board.harbors) {

@@ -1,6 +1,16 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver17 — Campaign, fair dice, flat tiles
+- **Campaign** (🏆 button on the start screen): 12 stages, from Beginner Isle against two easy settlers to Claude's Archipelago against three hard rivals. The maps grow and the computer players get stronger.
+  - Every attempt draws new opponents at random: characters, Expansion/Trading/Building styles and seats.
+  - Win a stage to unlock the next. Progress is saved with your statistics (browser and stats folder).
+  - Measured with a standard Medium player standing in for you (120–200 games per stage): it wins 73% on stage 1, falls to about its fair share by stage 4, and stays near or a little below the fair share up to the finale (21%).
+- **Two dice engines:** every roll, a true-random coin chooses between the game's seeded generator and true randomness from your computer's entropy source (the kind used for security keys). The statistics window shows how many rolls each engine made. Online, the server rolls the same way.
+- **Computer players are blindfolded:** they never see the dice generator, the order of the development cards or the fog stack. They play exactly as before, which shows they never used them.
+- **No ganging up (checked):** a seat marked as a person, played by the same logic as the others, was robbed, stolen from and traded with at the same rate as the computer seats over 1,500 games (`sim/fairness-audit.ts`). Each computer player plays only for itself; all of them go after whoever leads, you or a computer.
+- **Flat tiles:** no side wall, shading, bevel or shadow under the island.
+
 ## Ver16 — Online play with family
 - **Play online:** a game server (`server/`) lets family members play together from anywhere, with computer players filling empty seats.
   - On the start screen, set opponents to **Person (online)** and press **Create online game**. You get a code like `HX-4821` (and a link) to share.

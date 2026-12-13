@@ -4,6 +4,11 @@ A single-player island trading and building game for the PC, played against 1–
 opponents. It uses the base-game and Seafarers mechanics of the well-known hex-island trading
 game, with original artwork and an original name.
 
+## Campaign
+Press **🏆 Campaign** on the start screen. Twelve stages lead from a small island against two easy
+computer players to the sea maps against three hard ones. Every attempt draws new opponents at
+random, and each win unlocks the next stage.
+
 ## Playing online with family
 Hex Isles has a game server, so family members can play together from anywhere. See
 **docs/hosting.md** to put it on the internet. Then everyone opens the server's address in a
