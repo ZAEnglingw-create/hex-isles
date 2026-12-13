@@ -376,3 +376,7 @@ kbd { font-size: 10px; opacity: .6; border: 1px solid currentColor; border-radiu
 .stage-info .small { margin: 2px 0; }
 .gold-note { color: #f3c24a; font-weight: 600; }
 @media (max-width: 600px) { .stage { grid-template-columns: 34px 1fr; } .stage button { grid-column: 1 / -1; } }
+
+/* the robber's tile darkens (it produces nothing while he is there) */
+.robber-shade polygon { fill: #08121c; opacity: .55; pointer-events: none; animation: shadeIn calc(.45s * var(--anim, 1)) ease-out; }
+@keyframes shadeIn { from { opacity: 0; } to { opacity: .55; } }

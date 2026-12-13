@@ -30,6 +30,7 @@ export class BoardView {
   private layers: Record<string, SVGGElement> = {};
   private pieces = new Map<string, SVGGElement>();
   private robber: SVGGElement | null = null;
+  private shadedHex = -1;
   private pirate: SVGGElement | null = null;
   private colors: string[] = [];
   private base = { x: 0, y: 0, w: 1, h: 1 };
@@ -62,7 +63,7 @@ export class BoardView {
     this.svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     this.svg.classList.toggle('zoomed', this.canPan);
     ensureGlobalDefs();
-    for (const name of ['sea', 'tiles', 'harbors', 'tokens', 'roads', 'buildings', 'robber', 'fx', 'highlights']) {
+    for (const name of ['sea', 'tiles', 'harbors', 'tokens', 'shade', 'roads', 'buildings', 'robber', 'fx', 'highlights']) {
       const g = document.createElementNS(NS, 'g');
       g.setAttribute('class', `layer-${name}`);
       this.svg.appendChild(g);
@@ -307,6 +308,11 @@ export class BoardView {
       } else this.pirate.style.transform = `translate(${ph.x}px, ${ph.y}px)`;
     }
     const rh = board.hexes[state.robberHex];
+    // the robber's tile is darkened: it produces nothing while he stands there
+    if (this.shadedHex !== state.robberHex) {
+      this.shadedHex = state.robberHex;
+      this.layers.shade.innerHTML = `<g class="robber-shade" transform="translate(${rh.x} ${rh.y})"><polygon points="${hexPoints(0.975)}"/></g>`;
+    }
     if (!this.robber) {
       this.robber = this.el(`<g class="robber" style="transform: translate(${rh.x}px, ${rh.y + 0.02}px)"><g transform="translate(0.42 -0.05)">${robberShape()}</g></g>`);
       this.layers.robber.appendChild(this.robber);
