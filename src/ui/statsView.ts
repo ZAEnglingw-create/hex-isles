@@ -90,6 +90,7 @@ export function thisGameHtml(board: Board, s: GameState, avatar: (pid: number) =
     .join('')}</table>`;
   return `
     ${diceChart(st.rolls, 'Dice rolls this game')}
+    ${st.diceEngines ? `<p class="muted small">Dice engines: <b>${st.diceEngines.seeded}</b> rolls by the game's seeded generator, <b>${st.diceEngines.true}</b> by true randomness from your computer. A true-random coin picks the engine for every roll, so nobody (computer players included) can know a roll in advance.</p>` : ''}
     <div class="chart-grid">
       ${playerBars('Sevens rolled', sevens, 'sevens')}
       ${playerBars('Cards received from production', produced, 'cards')}

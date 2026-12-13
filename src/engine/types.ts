@@ -185,6 +185,8 @@ export interface GameStats {
   pirateMoves?: { by: number; hex: number; turn: number; knight: boolean }[];
   steals: number[][]; // [thief][victim]
   discarded: number[]; // cards lost to 7s
+  /** which dice engine threw each roll (see src/engine/dice.ts) */
+  diceEngines?: { seeded: number; true: number };
 }
 
 export interface GameState {
@@ -238,7 +240,7 @@ export type Action =
   | { type: 'buildSettlement'; vertex: number }
   | { type: 'buildCity'; vertex: number }
   | { type: 'buyDev' }
-  | { type: 'roll'; forced?: [number, number] }
+  | { type: 'roll'; forced?: [number, number]; engine?: 'seeded' | 'true' }
   | { type: 'discard'; player: number; cards: Partial<ResourceCounts> }
   | { type: 'moveRobber'; hex: number }
   | { type: 'steal'; victim: number }

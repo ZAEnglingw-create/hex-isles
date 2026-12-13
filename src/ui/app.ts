@@ -47,6 +47,7 @@ import { generateMap, type BalanceReport, type DesertMode, type HarborMode, type
 import { SCENARIOS, SEAFARERS_SCENARIOS, getScenario } from '../scenarios/scenarios';
 import { DEV_HELP, DEV_LABEL, devIcon, RESOURCE_COLORS, RESOURCE_LABEL, resourceIconSvg } from './art';
 import { BoardView } from './boardView';
+import { mixedRoll } from '../engine/dice';
 import { OnlineClient, defaultServer, savedPassword, type ConnState } from './online';
 import type { RoomSummary } from '../net/protocol';
 import type { Offer, RoomView } from '../../server/room';
@@ -828,7 +829,10 @@ export class App {
 
   /** Apply an action, play its animations and continue the game loop. */
   private dispatch(action: Action, actor?: number): boolean {
+    // every real roll: a true-random coin picks one of the two dice engines (src/engine/dice.ts)
+    if (action.type === 'roll' && !action.forced) action = mixedRoll();
     if (this.online) {
+      if (action.type === 'roll') action = { type: 'roll' }; // the server rolls online
       // online: the server applies the move and sends everyone the new state
       void this.net?.request({ t: 'act', code: this.online.code, action }).catch((e: Error) => this.toast(e.message, 'warn'));
       return true;

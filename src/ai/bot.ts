@@ -748,7 +748,22 @@ function choosePirate(c: Ctx): { hex: number; score: number } | null {
 }
 
 /** Seafarers: resources to take from a gold field. */
+/**
+ * What a computer player is allowed to know. It never sees the random-number state (that would
+ * let it predict dice and steals) or the order of face-down cards (development deck, fog stack);
+ * only how many there are. Every entry point below works on this view.
+ */
+export function blindState(state: GameState): GameState {
+  return {
+    ...state,
+    rng: 0,
+    devDeck: state.devDeck.map(() => 'knight'),
+    ...(state.fog ? { fog: { ...state.fog, hexes: [...state.fog.hexes].sort(), numbers: [...state.fog.numbers].sort((a, b) => a - b) } } : {}),
+  };
+}
+
 export function botChooseGold(board: Board, state: GameState, pid: number, mem: BotMemory): Partial<ResourceCounts> {
+  state = blindState(state);
   const c = makeCtx(board, state, pid, mem.rng);
   const n = Math.min(state.pendingGold?.[pid] ?? 0, totalCards(state.bank));
   const goal = buildGoals(c)[0];
@@ -787,6 +802,7 @@ function chooseVictim(c: Ctx): number {
 }
 
 export function botDiscard(board: Board, state: GameState, pid: number, mem: BotMemory): Partial<ResourceCounts> {
+  state = blindState(state);
   const c = makeCtx(board, state, pid, mem.rng);
   const goal = buildGoals(c)[0];
   const need = goal?.cost ?? {};
@@ -824,6 +840,7 @@ export function botAcceptsTrade(
   get: Partial<ResourceCounts>,
   mem: BotMemory,
 ): boolean {
+  state = blindState(state);
   const me = state.players[pid];
   for (const r of RESOURCES) if ((give[r] ?? 0) > me.resources[r]) return false;
   const c = makeCtx(board, state, pid, mem.rng);
@@ -954,6 +971,7 @@ function devCardPlay(c: Ctx, goal: Goal | undefined, beforeRoll: boolean): Actio
 }
 
 export function botMove(board: Board, state: GameState, pid: number, mem: BotMemory): BotMove {
+  state = blindState(state);
   if (mem.turn !== state.turn) {
     mem.turn = state.turn;
     mem.offers = 0;
@@ -1128,6 +1146,7 @@ export function botCounterOffer(
   /** Extra filter from the table (e.g. only offers the other player can actually pay). */
   acceptable?: (give: Partial<ResourceCounts>, get: Partial<ResourceCounts>) => boolean,
 ): { give: Partial<ResourceCounts>; get: Partial<ResourceCounts> } | null {
+  state = blindState(state);
   const me = state.players[pid];
   const c = makeCtx(board, state, pid, mem.rng);
   const goal = buildGoals(c)[0];

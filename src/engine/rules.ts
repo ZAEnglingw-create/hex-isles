@@ -719,8 +719,10 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
     case 'roll': {
       assert(s.phase === 'roll', 'Cannot roll now');
       let d1: number, d2: number;
-      if (action.forced) [d1, d2] = action.forced;
-      else {
+      if (action.forced) {
+        [d1, d2] = action.forced;
+        assert([d1, d2].every((d) => Number.isInteger(d) && d >= 1 && d <= 6), 'Bad dice');
+      } else {
         d1 = 1 + Math.floor(rand(s) * 6);
         d2 = 1 + Math.floor(rand(s) * 6);
       }
@@ -729,6 +731,10 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       const sum = d1 + d2;
       statsOf(s).rolls[sum]++;
       statsOf(s).rollsBy[pid][sum]++;
+      if (action.engine) {
+        const e = (statsOf(s).diceEngines ??= { seeded: 0, true: 0 });
+        e[action.engine === 'true' ? 'true' : 'seeded']++;
+      }
       s.events.push({ type: 'roll', dice: [d1, d2] });
       log(s, `${me.name} rolls ${sum}.`, 'roll');
       if (sum === 7) {

@@ -4,6 +4,7 @@
 // the views to each connection.
 import { botAcceptsTrade, botChooseGold, botCounterOffer, botDiscard, botMove, newMemory, type BotMemory } from '../src/ai/bot';
 import { applyAction, createGame, syncFog } from '../src/engine/rules';
+import { mixedRoll } from '../src/engine/dice';
 import { totalCards, type Action, type AILevel, type BotSkills, type Board, type GameState, type PlayerConfig, type ResourceCounts } from '../src/engine/types';
 import { generateMap, type DesertMode, type HarborMode, type NumberMode } from '../src/scenarios/generator';
 import { getScenario } from '../src/scenarios/scenarios';
@@ -286,6 +287,8 @@ export class Room {
   }
 
   private apply(action: Action, actor: number) {
+    // the server throws the dice: a true-random coin picks one of the two engines
+    if (action.type === 'roll') action = mixedRoll();
     const before = this.data.state!;
     this.data.state = applyAction(this.board!, before, action, actor);
     // open offers end when the turn ends or the game moves on
