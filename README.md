@@ -31,8 +31,8 @@ npm run server:dev      # then open http://localhost:8080 in two browser windows
 ## Playing
 
 **Easiest:** double-click the newest `releases/HexIsles.VerN.html`. It is a single
-self-contained file that runs offline in any modern browser (Chrome, Edge, Firefox). Every
-version is kept; see `CHANGELOG.md`.
+self-contained file that runs offline in any modern browser (Chrome, Edge, Firefox). The five
+newest versions are kept in `releases/`; older ones can be restored from the git history. See `CHANGELOG.md`.
 
 **From source** (needs Node.js 18+):
 

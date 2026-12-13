@@ -19,7 +19,7 @@ import { PROTOCOL_VERSION, type ClientMessage, type RoomSummary, type SeatSpec, 
 import { Room, type Seat } from './room';
 import { RoomStore } from './store';
 
-export const SERVER_VERSION = '18.0.0';
+export const SERVER_VERSION = '19.0.0';
 
 export interface ServerOptions {
   port?: number;

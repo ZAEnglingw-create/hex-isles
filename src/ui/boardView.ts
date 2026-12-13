@@ -31,6 +31,7 @@ export class BoardView {
   private pieces = new Map<string, SVGGElement>();
   private robber: SVGGElement | null = null;
   private shadedHex = -1;
+  private shadedPirate = -1;
   private pirate: SVGGElement | null = null;
   private colors: string[] = [];
   private base = { x: 0, y: 0, w: 1, h: 1 };
@@ -63,7 +64,7 @@ export class BoardView {
     this.svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     this.svg.classList.toggle('zoomed', this.canPan);
     ensureGlobalDefs();
-    for (const name of ['sea', 'tiles', 'harbors', 'tokens', 'shade', 'roads', 'buildings', 'robber', 'fx', 'highlights']) {
+    for (const name of ['sea', 'seashade', 'tiles', 'harbors', 'tokens', 'shade', 'roads', 'buildings', 'robber', 'fx', 'highlights']) {
       const g = document.createElementNS(NS, 'g');
       g.setAttribute('class', `layer-${name}`);
       this.svg.appendChild(g);
@@ -302,6 +303,11 @@ export class BoardView {
     }
     if (state.pirateHex !== undefined && state.pirateHex !== null) {
       const ph = board.hexes[state.pirateHex];
+      // the pirate's sea tile is darkened too (below harbors: they still work)
+      if (this.shadedPirate !== state.pirateHex) {
+        this.shadedPirate = state.pirateHex;
+        this.layers.seashade.innerHTML = `<g class="robber-shade" transform="translate(${ph.x} ${ph.y})"><polygon points="${hexPoints(1.01)}"/></g>`;
+      }
       if (!this.pirate) {
         this.pirate = this.el(`<g class="robber pirate-piece" style="transform: translate(${ph.x}px, ${ph.y}px)"><g transform="scale(1.1)">${pirateShape()}</g></g>`);
         this.layers.robber.appendChild(this.pirate);

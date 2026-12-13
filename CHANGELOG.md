@@ -1,6 +1,12 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver19 — Darkened robber and pirate tiles
+- The tile the robber stands on is darkened, number disc included, so you can see at a glance which tile produces nothing. The shade fades in and follows him.
+- On sea maps the pirate's sea tile darkens the same way. Harbor markers there stay bright, because the pirate blocks ships, not harbors.
+- Flat number discs: no shadow, raised edge or shading, to match the flat tiles.
+- Only the five newest game files are kept in `releases/` (Ver15–Ver19). Older versions are still in the GitHub history and can be restored.
+
 ## Ver18 — Bigger number discs
 - The number discs on the tiles are 15% larger, so they are easier to read.
 
