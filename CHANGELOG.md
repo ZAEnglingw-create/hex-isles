@@ -1,6 +1,9 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver18 — Bigger number discs
+- The number discs on the tiles are 15% larger, so they are easier to read.
+
 ## Ver17 — Campaign, fair dice, flat tiles
 - **Campaign** (🏆 button on the start screen): 12 stages, from Beginner Isle against two easy settlers to Claude's Archipelago against three hard rivals. The maps grow and the computer players get stronger.
   - Every attempt draws new opponents at random: characters, Expansion/Trading/Building styles and seats.

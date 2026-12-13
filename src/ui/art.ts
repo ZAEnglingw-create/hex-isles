@@ -510,7 +510,8 @@ export function numberToken(n: number): string {
   const ink = red ? '#b8231a' : '#2b2b2b';
   let dots = '';
   for (let i = 0; i < pips; i++) dots += `<circle cx="${(i - (pips - 1) / 2) * 0.075}" cy="0.16" r="0.027"/>`;
-  return `<g class="token">
+  // number discs are drawn 15% larger than the original design, so they read well on the tiles
+  return `<g class="token" transform="scale(1.15)">
     <ellipse cx="0.03" cy="0.1" rx="0.34" ry="0.3" fill="url(#g-shadow)"/>
     <circle cy="0.045" r="0.31" fill="#b39a68"/>
     <circle r="0.31" fill="url(#g-token)"/>

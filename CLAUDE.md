@@ -5,4 +5,4 @@
 - **Push every version to GitHub** (`main` branch) once it is built, tested and committed. The user has no other copy.
 - Before releasing: `npx tsc -p .`, `npx vitest run`, a bot simulation sanity check (`npx tsx sim/simulate.ts classic 60 hard,medium,easy`), and a browser playthrough of the built file.
 - Rules questions: follow `docs/rules-reference.md` (verified against the official rulebooks). Use original name and artwork only (no "Catan" branding).
-- Read `README.md`, `CHANGELOG.md` and `docs/` for the design, AI results and the roadmap. **Start with `docs/next-steps.md`**: it says where work stopped (Ver17 released: campaign, two dice engines, flat tiles; online server in server/, hosting guide in docs/hosting.md).
+- Read `README.md`, `CHANGELOG.md` and `docs/` for the design, AI results and the roadmap. **Start with `docs/next-steps.md`**: it says where work stopped (Ver18 released: bigger number discs; Ver17: campaign, two dice engines, flat tiles; online server in server/, hosting guide in docs/hosting.md).

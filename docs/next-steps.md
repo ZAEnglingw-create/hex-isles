@@ -1,6 +1,6 @@
 # Where we left off (handover)
 
-**Last released version:** Ver17 (`releases/HexIsles.Ver17.html`): campaign mode (src/ui/campaign.ts, sim/campaign-ladder.ts), two dice engines (src/engine/dice.ts), blindfolded bots (blindState in src/ai/bot.ts), flat tiles. Ver16: online play (server/, docs/hosting.md).
+**Last released version:** Ver18 (`releases/HexIsles.Ver18.html`): number discs 15% larger. Ver17: campaign mode (src/ui/campaign.ts, sim/campaign-ladder.ts), two dice engines (src/engine/dice.ts), blindfolded bots (blindState in src/ai/bot.ts), flat tiles. Ver16: online play (server/, docs/hosting.md).
 All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`).
 
 ## Seafarers status
