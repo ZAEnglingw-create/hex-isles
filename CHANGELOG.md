@@ -1,6 +1,16 @@
 # Hex Isles — version history
 Each version is saved as `releases/HexIsles.VerN.html`. Double-click it to play offline.
 
+## Ver22 — Greater Catan
+- **New scenario: *Greater Catan*** (3 or 4 players, 18 VP), from the *Treasures, Dragons & Adventurers* rulebook (scenario 3), with the rulebook layouts:
+  - A home island in the middle (14 tiles with 3 players, the 19-tile base island with 4), surrounded by new islands whose land and sea are shuffled every game.
+  - The new islands start **without number discs**. When your road or ship reaches a corner of unnumbered land, it gets a disc from a small face-down supply (3, 5, 9, 11 with 3 players; 3, 4, 5, 9, 10 with 4).
+  - When the supply is used up, discs **migrate from the home island**, under the rulebook's rules: no 6 next to an 8 on the new islands, the disc comes from next to your own settlement or city, and that building keeps at least one number. The rules are relaxed in order only if no disc fits. The rulebook lets the player choose the disc; here your least valuable allowed disc moves.
+  - 8 cities per player. Robber and pirate. With 3 players there is no desert, so the robber waits at sea until the first 7.
+- Measured (200 bot games each): 34.5 rounds with 3 players (wins by seat 35 / 32 / 34 %), 27 rounds with 4 (29 / 33 / 25 / 14 %). Hard / Medium / Easy: 59 / 29 / 12 %. No rule errors.
+- Placing or moving a number reveals the hidden supply, so it locks in Undo like a dice roll.
+- Releases kept: Ver18–Ver22.
+
 ## Ver21 — Undo
 - **↶ Undo** (next to End turn, or Ctrl+Z) takes back your building moves this turn, one at a time: roads, settlements, cities, ships, moving a ship, bank trades, and your first setup settlement before its road.
 - Moves that involve chance or other players cannot be undone, and they lock in everything before them: rolling, development cards, robber/pirate and steals, trades another player agreed to, turning over fog. Ending your turn locks the turn in.

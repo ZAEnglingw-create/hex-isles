@@ -11,7 +11,7 @@ export function undoable(action: Action, before: GameState, after: GameState): b
   if (!UNDOABLE.has(action.type)) return false;
   if (after.current !== before.current) return false; // the turn moved on (setup)
   if (after.phase === 'gameOver' || after.phase === 'gold') return false; // a win, or a gold field to choose from
-  if (after.events.some((e) => e.type === 'discover')) return false; // fog was turned over
+  if (after.events.some((e) => e.type === 'discover' || e.type === 'numberPlaced')) return false; // fog turned over, or a number disc placed
   return true;
 }
 

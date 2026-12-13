@@ -1,6 +1,6 @@
 # Where we left off (handover)
 
-**Last released version:** Ver21 (`releases/HexIsles.Ver21.html`): undo of building moves within your turn (src/engine/undo.ts, offline and online). Ver20: pieces-left badges, ships along the edges, Exit button. Ver19: darkened robber/pirate tiles. Ver17: campaign, two dice engines, blindfolded bots. Ver16: online play (server/, docs/hosting.md). Only the five newest release files are kept in releases/.
+**Last released version:** Ver22 (`releases/HexIsles.Ver22.html`): Greater Catan (src/scenarios/greaterCatan.ts; number migration in src/engine/rules.ts numberNewLand). Ver21: undo of building moves. Ver20: pieces-left badges, ships along edges, Exit button. Ver17: campaign, two dice engines. Ver16: online play (server/, docs/hosting.md). Only the five newest release files are kept in releases/.
 All work is committed and pushed to `ZAEnglingw-create/hex-isles` (branch `main`).
 
 ## Seafarers status
@@ -42,6 +42,7 @@ Strength on New Shores (3p): Hard 52%, Medium 33%, Easy 15%. On Through the Dese
 Built as a real game server (the user chose option 4: family around the world). The user is arranging hosting; docs/hosting.md has the steps. Not yet tried: an actual Docker build (no Docker daemon in the cloud sandbox) and a real hosting provider. Ideas next: reminders when it is your turn, accounts that work across devices, a rematch button.
 
 ## Open observations / ideas
+- Greater Catan: the rulebook lets the player choose which home-island disc migrates; we pick the least valuable allowed one automatically. A choice window would be more faithful. 4 players: the 4th seat wins only ~14% (200 games).
 - Campaign difficulty flattens after stage 5: three Hard bots are only moderately stronger than a Medium player (stand-in win rate ~fair share from stage 5 on). Making later stages harder would need stronger bot play, not hidden advantages (the user wants fair play).
 - The Fog Islands: the first player wins ~46% (race to the fog). Ideas: let bots weigh how close rivals are to each fog space, or try the variable setup (random island tiles).
 - Fog rule as implemented: a new road or ship reveals every unexplored space touching either end of it (rulebook: "adjacent to an intersection with an empty hex space").

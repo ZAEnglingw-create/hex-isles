@@ -317,7 +317,9 @@ export class BoardView {
     // the robber's tile is darkened: it produces nothing while he stands there
     if (this.shadedHex !== state.robberHex) {
       this.shadedHex = state.robberHex;
-      this.layers.shade.innerHTML = `<g class="robber-shade" transform="translate(${rh.x} ${rh.y})"><polygon points="${hexPoints(0.975)}"/></g>`;
+      // (Greater Catan, 3 players: no desert, so the robber waits at sea; nothing to darken there)
+      this.layers.shade.innerHTML =
+        rh.terrain === 'sea' ? '' : `<g class="robber-shade" transform="translate(${rh.x} ${rh.y})"><polygon points="${hexPoints(0.975)}"/></g>`;
     }
     if (!this.robber) {
       this.robber = this.el(`<g class="robber" style="transform: translate(${rh.x}px, ${rh.y + 0.02}px)"><g transform="translate(0.42 -0.05)">${robberShape()}</g></g>`);

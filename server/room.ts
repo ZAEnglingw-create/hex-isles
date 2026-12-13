@@ -107,6 +107,7 @@ export function viewState(state: GameState, seat: number | null): GameState {
   s.rng = 0;
   s.devDeck = s.devDeck.map(() => 'knight'); // only the number of cards left is public
   if (s.fog) s.fog = { hexes: s.fog.hexes.map(() => 'sea'), numbers: s.fog.numbers.map(() => 0), revealed: s.fog.revealed };
+  if (s.migration) s.migration = { supply: s.migration.supply.map(() => 0), numbers: s.migration.numbers }; // the supply is face down
   for (const p of s.players) {
     if (p.id === seat) continue;
     const count = totalCards(p.resources);

@@ -135,6 +135,7 @@ const BASE_ROUNDS: Record<string, Record<number, number>> = {
   'sf-desert': { 3: 24.5, 4: 17.8 },
   'sf-fog': { 3: 29, 4: 20.8 },
   'sf-claude': { 3: 22.9, 4: 19.5 },
+  'sf-greater': { 3: 34.5, 4: 27.1 },
   'sf-new-world': { 3: 25.7, 4: 19.5 },
   duel: { 2: 25.4 },
 };
@@ -1380,6 +1381,14 @@ export class App {
           if (ev.victim === this.human && ev.resource) this.toast(`${this.state.players[ev.thief].name} stole 1 ${RESOURCE_LABEL[ev.resource].toLowerCase()} from you.`, 'warn');
           if (ev.thief === this.human && ev.resource) this.toast(`You stole 1 ${RESOURCE_LABEL[ev.resource].toLowerCase()}.`);
           break;
+        case 'numberPlaced': {
+          this.view.refreshTiles();
+          this.view.flashHex(ev.hex);
+          if (ev.from !== null) this.view.flashHex(ev.from);
+          const who = ev.player === this.human ? 'Your' : `${this.state.players[ev.player].name}'s`;
+          this.toast(ev.from === null ? `${who} fleet reaches new land: it gets the number ${ev.number}.` : `New land needs a number: the ${ev.number} moves there from the home island.`, ev.from === null ? 'gold' : 'warn');
+          break;
+        }
         case 'discover': {
           this.view.refreshTiles();
           this.view.flashHex(ev.hex);

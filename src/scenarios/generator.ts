@@ -32,7 +32,7 @@ export interface ScenarioDef {
   fixedHarborTypes?: HarborType[];
   source?: string; // where the layout comes from
   /** Seafarers scenario: an official map per player count, or a random New World map. */
-  seafarers?: { maps?: Partial<Record<number, SeafarersMap>>; random?: boolean };
+  seafarers?: { maps?: Partial<Record<number, SeafarersMap>>; random?: boolean; generate?: (seed: number, players: 3 | 4) => SeafarersMap };
 }
 
 export type HarborMode = 'official' | 'coast';
@@ -317,7 +317,11 @@ function reportFromBoard(board: Board): BalanceReport {
 export function generateMap(def: ScenarioDef, seed: number, mode: NumberMode = def.defaultMode, opts: MapOptions = {}): GeneratedMap {
   if (def.seafarers) {
     const players = opts.players === 3 ? 3 : 4;
-    const map = def.seafarers.random ? newWorldMap(seed, players) : def.seafarers.maps?.[players] ?? Object.values(def.seafarers.maps ?? {})[0]!;
+    const map = def.seafarers.generate
+      ? def.seafarers.generate(seed, players)
+      : def.seafarers.random
+        ? newWorldMap(seed, players)
+        : def.seafarers.maps?.[players] ?? Object.values(def.seafarers.maps ?? {})[0]!;
     const board = buildSeafarersBoard(map);
     return { board, report: reportFromBoard(board) };
   }

@@ -6,6 +6,7 @@ import type { HarborType, Terrain } from '../engine/types';
 import type { ScenarioDef } from './generator';
 import { CLAUDE_ISLE } from './claudeIsle';
 import { CLAUDE_ARCHIPELAGO_3, CLAUDE_ARCHIPELAGO_4 } from './claudeArchipelago';
+import { greaterCatanMap } from './greaterCatan';
 import { FOUR_ISLANDS_3, FOUR_ISLANDS_4, NEW_SHORES_3, NEW_SHORES_4, THROUGH_DESERT_3, THROUGH_DESERT_4, FOG_ISLANDS_3, FOG_ISLANDS_4 } from './seafarersMaps';
 
 const rep = <T,>(v: T, n: number): T[] => Array(n).fill(v);
@@ -224,6 +225,15 @@ export const SEAFARERS_SCENARIOS: ScenarioDef[] = [
     description: 'Seafarers: four islands. Start on one or two of them; every other island gives +2 VP for your first settlement there. 13 VP.',
     seafarers: { maps: { 3: FOUR_ISLANDS_3, 4: FOUR_ISLANDS_4 } },
     source: 'Seafarers rulebook (2025), pages 6–7.',
+  },
+  {
+    ...seaStub(18),
+    id: 'sf-greater',
+    name: 'Greater Catan',
+    description: 'Seafarers, from the Treasures, Dragons & Adventurers set: the new islands around the home island have no numbers. Reach new land by road or ship to give it a number; when the supply runs out, numbers migrate from the home island. 8 cities each. 18 VP.',
+    seafarers: { generate: greaterCatanMap },
+    maxVP: { standard: 20, extended: 22 },
+    source: 'Treasures, Dragons & Adventurers rulebook (2021), scenario 3, pages 8–10.',
   },
   {
     ...seaStub(13),

@@ -86,6 +86,12 @@ export interface Board {
   scenarioName: string;
   /** The Fog Islands: face-down hexes and number discs that fill the fog spaces as they are explored. */
   fogStack?: { hexes: Terrain[]; numbers: number[] };
+  /** Greater Catan: number discs for land reached later (face down); new land starts without numbers. */
+  numberSupply?: number[];
+  /** Greater Catan: the island(s) whose numbers may migrate once the supply is used up. */
+  homeIslands?: number[];
+  /** pieces per player when the scenario differs from the standard 15 / 5 / 4 */
+  pieces?: { roads?: number; settlements?: number; cities?: number };
   vpToWin: number;
   seafarers?: SeafarersRules;
 }
@@ -165,6 +171,7 @@ export type GameEvent =
   | { type: 'shipMoved'; player: number; from: number; to: number }
   | { type: 'islandBonus'; player: number; vp: number }
   | { type: 'discover'; player: number; hex: number; terrain: Terrain; number: number | null }
+  | { type: 'numberPlaced'; player: number; hex: number; number: number; from: number | null }
   | { type: 'robber'; hex: number }
   | { type: 'pirate'; hex: number }
   | { type: 'steal'; thief: number; victim: number; resource: Resource | null }
@@ -224,6 +231,8 @@ export interface GameState {
   phaseAfterGold?: Phase;
   /** The Fog Islands: the shuffled face-down stacks and what has been turned over (hex id -> tile). */
   fog?: { hexes: Terrain[]; numbers: number[]; revealed: Record<number, { terrain: Terrain; number: number | null }> };
+  /** Greater Catan: the face-down number supply and every hex whose number changed (hex id -> number) */
+  migration?: { supply: number[]; numbers: Record<number, number | null> };
   shipMovedThisTurn?: boolean;
   shipsBuiltThisTurn?: number[]; // edges of ships built this turn (cannot move them)
   homeIslands?: number[][]; // per player: islands of their starting settlements

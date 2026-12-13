@@ -37,5 +37,10 @@ export function buildSeafarersBoard(map: SeafarersMap): Board {
     pirateStart: idAt(map.pirate),
   };
   if (map.fog) board.fogStack = { hexes: [...map.fog.hexes], numbers: [...map.fog.numbers] };
+  if (map.numberSupply) {
+    board.numberSupply = [...map.numberSupply];
+    board.homeIslands = [...mainIslands];
+  }
+  if (map.cities) board.pieces = { cities: map.cities };
   return board;
 }

@@ -24,6 +24,10 @@ export interface SeafarersMap {
   pirate: [number, number];
   /** The Fog Islands: unexplored spaces and the face-down hexes / number discs that fill them. */
   fog?: { at: [number, number][]; hexes: Terrain[]; numbers: number[] };
+  /** Greater Catan: face-down number discs for new land (new land starts without numbers) */
+  numberSupply?: number[];
+  /** cities per player, when the scenario gives more than 4 */
+  cities?: number;
   notes: string;
 }
 

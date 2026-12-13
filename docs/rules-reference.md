@@ -65,3 +65,10 @@ the 12 disc. Deserts elsewhere.
 Variable-setup constraints from the book: no adjacent 6/8 (except Fog Islands), no 6/8 on gold
 fields (Through the Desert, New World). Four Islands: forests and pastures get no 2/3/11/12.
 Forgotten Tribe: the 3 marked hexes get no 5/6/8/9. Wonders: no 6/8 next to the desert.
+
+## Greater Catan (Treasures, Dragons & Adventurers, scenario 3)
+Source: Treasures, Dragons & Adventurers rulebook (2021), pages 8–10 (catan.com).
+- 3 players: home island 14 hexes (3 forest, 2 hills, 3 mountains, 3 fields, 3 pasture; fixed numbers 6 9 / 10 2 4 / 6 4 11 8 / 9 3 10 / 5 8), 15 sea; new islands 20 spaces (3 forest, 3 hills, 3 mountains, 3 fields, 2 pasture, 6 sea); supply 3, 5, 9, 11; 5 special + 3 generic harbors.
+- 4 players: base-game home island (19 hexes, base numbers), 18 sea; new islands 26 spaces (4 forest, 3 hills, 4 mountains, 3 fields, 4 pasture, 1 desert, 7 sea); supply 3, 4, 5, 9, 10; 5 special + 4 generic harbors.
+- Setup on the main island (a coastal settlement may take a ship instead of a road). Each player has 8 cities. Robber on the desert, pirate on the marked sea hex. 18 VP (20 with Cities & Knights).
+- Depletion rule: a ship or road reaching an intersection at a terrain hex without a number token takes a token from the supply. When the supply is empty, a token is taken from the home island, observing (1) no adjacent 6/8 on the new islands, (2) the token comes from a hex next to your settlement or city, (3) at least one number token remains on that building's other neighbouring hexes. Only if impossible may the rules be broken, in order, starting with rule 1.

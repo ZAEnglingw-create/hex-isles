@@ -195,6 +195,9 @@ function resourceValues(c: Ctx, need?: Partial<ResourceCounts>): ResourceCounts 
 }
 
 /** Value of a building spot in "victory-point equivalents". */
+/** Expected pips of a disc that unnumbered land will get (Greater Catan: 3, 4, 5, 9, 10, 11 average about 3). */
+const UNNUMBERED_PIPS = Number(process.env.GC_PIPS ?? 3);
+
 function spotValue(c: Ctx, v: number, pid = c.pid, forSetup = false): number {
   const { board } = c;
   const vert = board.vertices[v];
@@ -210,11 +213,13 @@ function spotValue(c: Ctx, v: number, pid = c.pid, forSetup = false): number {
       continue;
     }
     const r = TERRAIN_RESOURCE[hex.terrain];
-    if (!r || !hex.number) continue;
+    // Greater Catan: land without a number yet gets one when a road or ship reaches it
+    const pips = hex.number ? PIPS[hex.number] : c.state.migration && !forSetup ? UNNUMBERED_PIPS : 0;
+    if (!r || !pips) continue;
     const robbed = h === c.state.robberHex && !forSetup ? 0.4 : 1;
     const need = 1 + 0.6 / (0.3 + inc[r] * 10); // new resource types are worth more
     const scarcity = 0.85 + (0.3 * 12) / Math.max(6, c.boardPips[r]);
-    pipsVal += PIPS[hex.number] * c.style.res[r] * need * scarcity * robbed;
+    pipsVal += pips * c.style.res[r] * need * scarcity * robbed;
     seen.add(r);
   }
   let harbor = 0;
@@ -759,6 +764,7 @@ export function blindState(state: GameState): GameState {
     rng: 0,
     devDeck: state.devDeck.map(() => 'knight'),
     ...(state.fog ? { fog: { ...state.fog, hexes: [...state.fog.hexes].sort(), numbers: [...state.fog.numbers].sort((a, b) => a - b) } } : {}),
+    ...(state.migration ? { migration: { ...state.migration, supply: [...state.migration.supply].sort((a, b) => a - b) } } : {}),
   };
 }
 

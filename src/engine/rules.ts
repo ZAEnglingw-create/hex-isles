@@ -4,6 +4,7 @@ import { nextRandom, Rng } from './rng';
 import { assignIslands, refreshTerrainFlags } from './board';
 import {
   COSTS,
+  PIPS,
   RESOURCES,
   TERRAIN_RESOURCE,
   emptyCounts,
@@ -13,6 +14,7 @@ import {
   type DevCardType,
   type GameState,
   type GameStats,
+  type Hex,
   type Player,
   type PlayerConfig,
   type Resource,
@@ -39,6 +41,7 @@ export function createGame(board: Board, configs: PlayerConfig[], opts: GameOpti
   ];
   rng.shuffle(deck);
   const fog = board.fogStack ? { hexes: [...board.fogStack.hexes], numbers: [...board.fogStack.numbers], revealed: {} } : undefined;
+  const migration = board.numberSupply ? { supply: rng.shuffle([...board.numberSupply]), numbers: {} } : undefined;
   if (fog) {
     rng.shuffle(fog.hexes);
     rng.shuffle(fog.numbers);
@@ -54,7 +57,7 @@ export function createGame(board: Board, configs: PlayerConfig[], opts: GameOpti
     knightsPlayed: 0,
     roadsLeft: (opts.pieces ?? STANDARD_PIECES).roads,
     settlementsLeft: (opts.pieces ?? STANDARD_PIECES).settlements,
-    citiesLeft: (opts.pieces ?? STANDARD_PIECES).cities,
+    citiesLeft: Math.max((opts.pieces ?? STANDARD_PIECES).cities, board.pieces?.cities ?? 0),
     playedDevThisTurn: false,
     longestRoad: 0,
     ...(board.seafarers ? { shipsLeft: 15 } : {}),
@@ -88,6 +91,7 @@ export function createGame(board: Board, configs: PlayerConfig[], opts: GameOpti
     tradesThisTurn: 0,
     stats: emptyStats(players.length),
     ...(fog ? { fog } : {}),
+    ...(migration ? { migration } : {}),
     ...(board.seafarers
       ? {
           ships: {},
@@ -397,6 +401,8 @@ function explore(board: Board, s: GameState, pid: number, edge: number) {
 
 /** Apply the explored fog spaces of `state` to the board (after exploring, or when loading a game). */
 export function syncFog(board: Board, state: GameState) {
+  // Greater Catan: numbers placed on new land or moved off the home island
+  for (const [id, n] of Object.entries(state.migration?.numbers ?? {})) board.hexes[Number(id)].number = n;
   if (!state.fog) return;
   const changed = new Set<number>();
   for (const [id, t] of Object.entries(state.fog.revealed)) {
@@ -409,6 +415,61 @@ export function syncFog(board: Board, state: GameState) {
   if (!changed.size) return;
   refreshTerrainFlags(board.hexes, board.vertices, board.edges, changed);
   assignIslands(board.hexes);
+}
+
+/**
+ * Greater Catan (depletion rule): a road or ship reaching a corner of land without a number gives
+ * that land the next disc from the face-down supply. When the supply is used up, a disc moves
+ * from the home island instead (see pickHomeDisc). The board is updated in place and the change
+ * is recorded in state.migration so a reloaded game shows the same numbers.
+ */
+function numberNewLand(board: Board, s: GameState, pid: number, edge: number) {
+  const mig = s.migration;
+  if (!mig) return;
+  for (const v of board.edges[edge].v)
+    for (const h of board.vertices[v].hexes) {
+      const hex = board.hexes[h];
+      if (hex.number !== null || hex.terrain === 'sea' || hex.terrain === 'desert' || hex.terrain === 'fog') continue;
+      let from: number | null = null;
+      let n = mig.supply.shift();
+      if (n === undefined) {
+        from = pickHomeDisc(board, s, pid, h);
+        if (from === null) continue;
+        n = board.hexes[from].number!;
+        board.hexes[from].number = null;
+        mig.numbers[from] = null;
+      }
+      hex.number = n;
+      mig.numbers[h] = n;
+      s.events.push({ type: 'numberPlaced', player: pid, hex: h, number: n, from });
+      log(s, from === null ? `${s.players[pid].name} reaches new land: it gets the number ${n}.` : `${s.players[pid].name} reaches new land: the ${n} moves there from the home island.`, 'build', pid);
+    }
+}
+
+/**
+ * Which home-island disc moves to `target` (Greater Catan). The rulebook's three rules, relaxed in
+ * order only if no disc satisfies them all: (1) no 6 next to an 8 on the new islands, (2) the disc
+ * comes from a hex next to one of your settlements or cities, (3) each of your buildings next to
+ * that hex keeps at least one other numbered hex. Of the allowed discs the player's least valuable
+ * one moves (the rulebook lets the player choose; here it is chosen for them).
+ */
+function pickHomeDisc(board: Board, s: GameState, pid: number, target: number): number | null {
+  const home = new Set(board.homeIslands ?? []);
+  const candidates = board.hexes.filter((h) => home.has(h.island) && h.number !== null && h.terrain !== 'desert');
+  if (!candidates.length) return null;
+  const hot = (n: number | null) => n === 6 || n === 8;
+  const rule1 = (c: Hex) => !hot(c.number) || !board.hexes[target].neighbors.some((n) => !home.has(board.hexes[n].island) && n !== c.id && hot(board.hexes[n].number));
+  const mine = (c: Hex) => c.vertices.filter((v) => s.buildings[v]?.owner === pid);
+  const rule2 = (c: Hex) => mine(c).length > 0;
+  const rule3 = (c: Hex) => mine(c).every((v) => board.vertices[v].hexes.some((h) => h !== c.id && board.hexes[h].number !== null && board.hexes[h].terrain !== 'sea'));
+  const tiers = [(c: Hex) => rule1(c) && rule2(c) && rule3(c), (c: Hex) => rule2(c) && rule3(c), (c: Hex) => rule3(c), () => true];
+  for (const ok of tiers) {
+    const allowed = candidates.filter(ok);
+    if (!allowed.length) continue;
+    allowed.sort((a, b) => PIPS[a.number!] - PIPS[b.number!] || a.id - b.id);
+    return allowed[0].id;
+  }
+  return null;
 }
 
 /** After exploring: a discovered gold field is chosen before play goes on. */
@@ -694,12 +755,14 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
         me.shipsLeft = (me.shipsLeft ?? 15) - 1;
         s.events.push({ type: 'build', what: 'ship', player: pid, at: action.edge });
         explore(board, s, pid, action.edge);
+        numberNewLand(board, s, pid, action.edge);
       } else {
         assert(legalSetupRoads(board, s).includes(action.edge), 'Road must touch the settlement just placed');
         s.roads[action.edge] = pid;
         me.roadsLeft--;
         s.events.push({ type: 'build', what: 'road', player: pid, at: action.edge });
         explore(board, s, pid, action.edge);
+        numberNewLand(board, s, pid, action.edge);
       }
       s.setupOrder.shift();
       s.setupLastSettlement = null;
@@ -803,6 +866,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       s.events.push({ type: 'build', what: 'road', player: pid, at: action.edge });
       log(s, `${me.name} builds a road${free ? ' (Road Building)' : ''}.`, 'build');
       explore(board, s, pid, action.edge);
+        numberNewLand(board, s, pid, action.edge);
       updateLongestRoad(board, s);
       if (free) {
         s.roadBuildingLeft--;
@@ -973,6 +1037,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       s.events.push({ type: 'build', what: 'ship', player: pid, at: action.edge });
       log(s, `${me.name} builds a ship${free ? ' (Road Building)' : ''}.`, 'build');
       explore(board, s, pid, action.edge);
+        numberNewLand(board, s, pid, action.edge);
       updateLongestRoad(board, s);
       if (free) {
         s.roadBuildingLeft--;
@@ -993,6 +1058,7 @@ export function applyAction(board: Board, state: GameState, action: Action, acto
       s.events.push({ type: 'shipMoved', player: pid, from: action.from, to: action.to });
       log(s, `${me.name} moves a ship.`, 'build');
       explore(board, s, pid, action.to);
+      numberNewLand(board, s, pid, action.to);
       updateLongestRoad(board, s);
       break;
     }
